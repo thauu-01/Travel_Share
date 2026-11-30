@@ -13,7 +13,6 @@ on:
       - main
   workflow_dispatch:
 
-# Tự động hủy job cũ nếu đẩy liên tục nhiều commit mới lên cùng 1 nhánh
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -35,11 +34,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
-          cache-dependency-path: backend/package-lock.json
 
       - name: Install Backend Dependencies
-        run: npm ci
+        run: npm install
 
       - name: Run Backend Test Suite (42 tests)
         env:
@@ -67,11 +64,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Install Frontend Dependencies
-        run: npm ci
+        run: npm install
 
       - name: Build Frontend Bundle
         run: npm run build
