@@ -378,12 +378,12 @@ Resources:
       Description: Core production secret credentials for TravelShare
       SecretString: |
         {
-          "MONGODB_URI": "mongodb+srv://placeholder:placeholder@cluster.mongodb.net/travelshare",
-          "JWT_SECRET": "replace-with-ultra-secure-jwt-secret-key-32chars",
-          "JWT_REFRESH_SECRET": "replace-with-ultra-secure-refresh-jwt-secret-key-32chars",
-          "VNPAY_TMN_CODE": "VNPAY_SANDBOX_CODE",
-          "VNPAY_HASH_SECRET": "VNPAY_SANDBOX_HASH_SECRET",
-          "ADMIN_SECRET_KEY": "replace-with-admin-key"
+          "MONGODB_URI": "PENDING_CONFIG",
+          "JWT_SECRET": "PENDING_CONFIG",
+          "JWT_REFRESH_SECRET": "PENDING_CONFIG",
+          "VNPAY_TMN_CODE": "PENDING_CONFIG",
+          "VNPAY_HASH_SECRET": "PENDING_CONFIG",
+          "ADMIN_SECRET_KEY": "PENDING_CONFIG"
         }
       Tags:
         - Key: Project
