@@ -1,0 +1,77 @@
+name: TravelShare CI - Automated Testing & Build
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+      - 'feature/**'
+      - 'fix/**'
+  pull_request:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
+
+# Tự động hủy job cũ nếu đẩy liên tục nhiều commit mới lên cùng 1 nhánh
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-test:
+    name: Backend Unit & Integration Tests (Node.js 20)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ./backend
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install Backend Dependencies
+        run: npm ci
+
+      - name: Run Backend Test Suite (42 tests)
+        env:
+          NODE_ENV: test
+          PORT: 5000
+          JWT_SECRET: ci-test-jwt-secret-key-min-32-chars
+          JWT_REFRESH_SECRET: ci-test-jwt-refresh-secret-min-32-chars
+          ADMIN_SECRET_KEY: ci-test-admin-secret-key
+          MONGODB_URI: mongodb://localhost:27017/travelshare_ci_dummy
+        run: npm test
+
+  frontend-build:
+    name: Frontend Production Build Verification (Vite React)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ./frontend
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Build Frontend Bundle
+        run: npm run build
