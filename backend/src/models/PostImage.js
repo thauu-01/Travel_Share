@@ -5,7 +5,10 @@ const postImageSchema = new mongoose.Schema({
   _id: Number,
   post_id: { type: Number, ref: 'Post', required: true },
   image_url: { type: String, required: true },
-  is_cover: { type: Boolean, default: false }
+  is_cover: { type: Boolean, default: false },
+  s3_key: { type: String, default: null },
+  moderation_status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'], default: 'APPROVED' },
+  labels: { type: [String], default: [] }
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: false },
   toJSON: { virtuals: true },

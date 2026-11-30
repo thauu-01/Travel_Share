@@ -6,7 +6,11 @@ const commentSchema = new mongoose.Schema({
   content: { type: String, required: true },
   user_id: { type: Number, ref: 'User', required: true },
   post_id: { type: Number, ref: 'Post', required: true },
-  parent_id: { type: Number, ref: 'Comment', default: null }
+  parent_id: { type: Number, ref: 'Comment', default: null },
+  sentiment: { type: String, enum: ['POSITIVE', 'NEGATIVE', 'NEUTRAL', 'MIXED'], default: null },
+  sentiment_score: { type: Number, default: null },
+  pros: { type: [String], default: [] },
+  cons: { type: [String], default: [] }
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
   toJSON: { virtuals: true },

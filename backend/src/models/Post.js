@@ -11,7 +11,10 @@ const postSchema = new mongoose.Schema({
   rating: { type: Number, default: null, min: 1, max: 5 },
   status: { type: String, enum: ['draft', 'published', 'hidden', 'archived'], default: 'published' },
   is_hidden: { type: Boolean, default: false },
-  view_count: { type: Number, default: 0 }
+  view_count: { type: Number, default: 0 },
+  tags: { type: [String], default: [] },
+  is_moderated: { type: Boolean, default: true },
+  moderation_labels: { type: [String], default: [] }
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
   toJSON: { virtuals: true },
