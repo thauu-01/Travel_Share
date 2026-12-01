@@ -1,5 +1,5 @@
 import tripService from '../services/trip.service.js';
-import { retrieveAndGenerate } from '../aws/bedrock.rag.service.js';
+import { retrieveAndGenerate, listRagGuides } from '../aws/bedrock.rag.service.js';
 import ApiResponse from '../utils/apiResponse.js';
 import ApiError from '../utils/apiError.js';
 
@@ -34,7 +34,21 @@ export const ragSearch = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /api/ai/rag-guides
+ * Lists curated travel guides available in the Bedrock Knowledge Base.
+ */
+export const ragGuides = async (req, res, next) => {
+  try {
+    const guides = await listRagGuides();
+    return ApiResponse.success(res, guides, 'Danh sách cẩm nang RAG');
+  } catch (err) {
+    next(err);
+  }
+};
+
 export default {
   visualTripPlanner,
-  ragSearch
+  ragSearch,
+  ragGuides
 };
