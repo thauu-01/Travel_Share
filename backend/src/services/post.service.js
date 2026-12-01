@@ -3,7 +3,69 @@ import placeRepository from '../repositories/place.repository.js';
 import tripRepository from '../repositories/trip.repository.js';
 import appEventEmitter from '../events/eventEmitter.js';
 import eventTypes from '../events/eventTypes.js';
+import { detectImageLabels } from '../aws/rekognition.service.js';
+import { awsConfig } from '../aws/aws.config.js';
 import ApiError from '../utils/apiError.js';
+
+function normalizeUploadedImages(raw) {
+  if (!raw) return [];
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [{ url: raw, key: null }];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .map((item) => {
+      if (typeof item === 'string') return { url: item, key: null };
+      if (item && (item.url || item.image_url)) {
+        return { url: item.url || item.image_url, key: item.key || item.s3_key || null };
+      }
+      return null;
+    })
+    .filter(Boolean);
+}
+
+async function analyzeUploadedImages(images) {
+  const autoTags = new Set();
+  const moderationLabels = new Set();
+  let isFlagged = false;
+  const analyzed = [];
+
+  for (const img of images) {
+    let analysis = { labels: [], isFlagged: false, moderationLabels: [] };
+    if (img.key) {
+      try {
+        analysis = await detectImageLabels(awsConfig.s3MediaBucket, img.key);
+      } catch (err) {
+        console.warn('[Rekognition] Failed to analyze image:', img.key, err.message);
+      }
+    }
+
+    if (analysis.isFlagged) {
+      isFlagged = true;
+      (analysis.moderationLabels || []).forEach((lbl) => moderationLabels.add(lbl));
+    }
+    (analysis.labels || []).forEach((lbl) => autoTags.add(lbl));
+
+    analyzed.push({
+      url: img.url,
+      key: img.key,
+      labels: analysis.labels || [],
+      moderation_status: analysis.isFlagged ? 'REJECTED' : 'APPROVED'
+    });
+  }
+
+  return {
+    analyzed,
+    autoTags: [...autoTags],
+    isFlagged,
+    moderationLabels: [...moderationLabels]
+  };
+}
 
 export class PostService {
   async getAllPosts(queryParams) {
@@ -34,7 +96,9 @@ export class PostService {
     return await postRepository.getTopViewedPosts(6);
   }
 
-  async createPost(userId, { title, content, rating, place_id, trip_id }, files = []) {
+  async createPost(userId, payload, files = []) {
+    const { title, content, rating, place_id, trip_id, uploaded_images, tags } = payload;
+
     if (place_id) {
       const placeExists = await placeRepository.exists({ _id: place_id });
       if (!placeExists) throw ApiError.badRequest('Địa điểm không tồn tại');
@@ -48,6 +112,14 @@ export class PostService {
       }
     }
 
+    const directImages = normalizeUploadedImages(uploaded_images);
+    const rekognitionResult = directImages.length > 0
+      ? await analyzeUploadedImages(directImages)
+      : { analyzed: [], autoTags: [], isFlagged: false, moderationLabels: [] };
+
+    const userTags = Array.isArray(tags) ? tags : [];
+    const mergedTags = [...new Set([...userTags, ...rekognitionResult.autoTags])];
+
     const post = await postRepository.create({
       title: title.trim(),
       content: content.trim(),
@@ -55,22 +127,46 @@ export class PostService {
       place_id: place_id ? parseInt(place_id) : null,
       trip_id: trip_id ? parseInt(trip_id) : null,
       user_id: userId,
-      status: 'published'
+      status: rekognitionResult.isFlagged ? 'hidden' : 'published',
+      is_moderated: !rekognitionResult.isFlagged,
+      moderation_labels: rekognitionResult.moderationLabels,
+      tags: mergedTags
     });
 
-    if (files && files.length > 0) {
-      const imagesData = files.map((file, index) => ({
-        post_id: post.id || post._id,
-        image_url: file.path,
-        is_cover: index === 0
-      }));
-      await postRepository.createPostImages(imagesData);
+    const postId = post.id || post._id;
+    const imagesToCreate = [];
+
+    if (rekognitionResult.analyzed.length > 0) {
+      rekognitionResult.analyzed.forEach((img, index) => {
+        imagesToCreate.push({
+          post_id: postId,
+          image_url: img.url,
+          s3_key: img.key,
+          labels: img.labels,
+          moderation_status: img.moderation_status,
+          is_cover: index === 0
+        });
+      });
+    } else if (files && files.length > 0) {
+      files.forEach((file, index) => {
+        imagesToCreate.push({
+          post_id: postId,
+          image_url: file.path,
+          is_cover: index === 0
+        });
+      });
     }
 
-    return await postRepository.getPostByIdWithDetails(post.id || post._id);
+    if (imagesToCreate.length > 0) {
+      await postRepository.createPostImages(imagesToCreate);
+    }
+
+    return await postRepository.getPostByIdWithDetails(postId);
   }
 
-  async updatePost(postId, userId, userRole, { title, content, rating, place_id, trip_id }, files = []) {
+  async updatePost(postId, userId, userRole, payload, files = []) {
+    const { title, content, rating, place_id, trip_id, status, uploaded_images, images_to_remove } = payload;
+
     const post = await postRepository.findById(postId);
     if (!post) throw ApiError.notFound('Không tìm thấy bài viết');
 
@@ -83,10 +179,45 @@ export class PostService {
     if (rating) post.rating = parseInt(rating);
     if (place_id !== undefined) post.place_id = place_id ? parseInt(place_id) : null;
     if (trip_id !== undefined) post.trip_id = trip_id ? parseInt(trip_id) : null;
+    if (status && ['published', 'hidden', 'draft', 'archived'].includes(status)) {
+      post.status = status;
+    }
 
-    await post.save();
+    // Handle selective image removal
+    if (images_to_remove) {
+      const toRemoveList = Array.isArray(images_to_remove) ? images_to_remove : [images_to_remove];
+      const urlsToRemove = toRemoveList
+        .map((item) => (typeof item === 'string' ? item : item?.image_url || item?.url))
+        .filter(Boolean);
+      if (urlsToRemove.length > 0) {
+        await postRepository.deletePostImagesByUrls(post.id || post._id, urlsToRemove);
+      }
+    }
 
-    if (files && files.length > 0) {
+    // Handle direct S3/mock uploaded images
+    const directImages = normalizeUploadedImages(uploaded_images);
+    if (directImages.length > 0) {
+      const rekognitionResult = await analyzeUploadedImages(directImages);
+      post.tags = [...new Set([...(post.tags || []), ...rekognitionResult.autoTags])];
+      if (rekognitionResult.isFlagged) {
+        post.is_moderated = false;
+        post.status = 'hidden';
+        post.moderation_labels = [...new Set([...(post.moderation_labels || []), ...rekognitionResult.moderationLabels])];
+      }
+
+      const existingRemaining = await postRepository.getPostImages(post.id || post._id);
+      const hasCover = existingRemaining.some((img) => img.is_cover);
+
+      const newImagesData = rekognitionResult.analyzed.map((img, index) => ({
+        post_id: post.id || post._id,
+        image_url: img.url,
+        s3_key: img.key,
+        labels: img.labels,
+        moderation_status: img.moderation_status,
+        is_cover: !hasCover && index === 0
+      }));
+      await postRepository.createPostImages(newImagesData);
+    } else if (files && files.length > 0) {
       await postRepository.deletePostImages(post.id || post._id);
       const imagesData = files.map((file, index) => ({
         post_id: post.id || post._id,
@@ -96,6 +227,7 @@ export class PostService {
       await postRepository.createPostImages(imagesData);
     }
 
+    await post.save();
     return await postRepository.getPostByIdWithDetails(post.id || post._id);
   }
 

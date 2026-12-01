@@ -46,7 +46,8 @@ class PostRepository extends BaseRepository {
 
       const searchOrClauses = [
         { title: fullRegex },
-        { content: fullRegex }
+        { content: fullRegex },
+        { tags: fullRegex }
       ];
 
       if (matchingPlaceIds.length > 0) {
@@ -62,6 +63,7 @@ class PostRepository extends BaseRepository {
         where.$or = [
           { title: fullRegex },
           { content: fullRegex },
+          { tags: fullRegex },
           { place_id: { $in: intersection } }
         ];
         delete where.place_id;
@@ -83,7 +85,7 @@ class PostRepository extends BaseRepository {
         populate: { path: 'category', select: 'id name slug icon' }
       })
       .populate('trip', 'id title start_date end_date total_days is_public')
-      .populate('images', 'id image_url is_cover')
+      .populate('images', 'id image_url is_cover s3_key labels moderation_status')
       .populate('likes', 'user_id')
       .sort(sortObj)
       .limit(limitNum)
@@ -119,7 +121,7 @@ class PostRepository extends BaseRepository {
           }
         }
       })
-      .populate('images', 'id image_url is_cover')
+      .populate('images', 'id image_url is_cover s3_key labels moderation_status')
       .populate('likes', 'user_id');
   }
 
@@ -175,6 +177,15 @@ class PostRepository extends BaseRepository {
 
   async deletePostImages(postId) {
     return await PostImage.deleteMany({ post_id: postId });
+  }
+
+  async deletePostImagesByUrls(postId, urls = []) {
+    if (!Array.isArray(urls) || urls.length === 0) return null;
+    return await PostImage.deleteMany({ post_id: postId, image_url: { $in: urls } });
+  }
+
+  async getPostImages(postId) {
+    return await PostImage.find({ post_id: postId });
   }
 }
 
