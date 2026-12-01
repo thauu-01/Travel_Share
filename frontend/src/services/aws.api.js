@@ -14,6 +14,9 @@ export const awsAPI = {
   ragSearch: (query) =>
     API.post('/ai/rag-search', { query }),
 
+  getRagGuides: () =>
+    API.get('/ai/rag-guides'),
+
   /**
    * Upload directly from browser to S3 Presigned URL (or local mock PUT endpoint).
    * Uses a bare axios call without Authorization header so real S3 Presigned URL signatures stay valid.

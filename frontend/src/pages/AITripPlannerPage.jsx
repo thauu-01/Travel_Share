@@ -6,7 +6,7 @@ import awsAPI from '../services/aws.api';
 import toast from 'react-hot-toast';
 import {
   FiZap, FiMapPin, FiCalendar, FiDollarSign, FiHeart, FiLock,
-  FiStar, FiArrowLeft, FiCheck, FiMessageSquare, FiShield, FiCamera, FiX
+  FiStar, FiArrowLeft, FiCheck, FiMessageSquare, FiShield, FiCamera, FiX, FiBookOpen, FiSearch
 } from 'react-icons/fi';
 
 const POPULAR_DESTINATIONS = [
@@ -77,9 +77,32 @@ export default function AITripPlannerPage() {
   });
   const [loading, setLoading] = useState(false);
   const [purchaseLoading, setPurchaseLoading] = useState(false);
+  const [ragPreview, setRagPreview] = useState(null);
+  const [ragLoading, setRagLoading] = useState(false);
+  const [ragQuery, setRagQuery] = useState('');
+
+  const fetchRagInsights = async (queryText) => {
+    if (!queryText?.trim()) return;
+    setRagLoading(true);
+    try {
+      const res = await awsAPI.ragSearch(queryText.trim());
+      setRagPreview(res.data?.data || null);
+    } catch {
+      setRagPreview(null);
+    } finally {
+      setRagLoading(false);
+    }
+  };
 
   const handleSelectProvince = (pName) => {
     setForm(f => ({ ...f, province: pName }));
+    if (pName) {
+      const q = `Giá vé, giờ mở cửa và đặc sản tại ${pName}`;
+      setRagQuery(q);
+      fetchRagInsights(q);
+    } else {
+      setRagPreview(null);
+    }
   };
 
   const handleSelectVisionImage = (e) => {
@@ -353,6 +376,75 @@ export default function AITripPlannerPage() {
                     ))}
                   </select>
                 </div>
+
+                {/* Bedrock Knowledge Base (RAG) Live Facts Preview */}
+                {(ragLoading || ragPreview) && (
+                  <div className="mt-5 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/70 to-teal-50/50 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+                          <FiBookOpen size={14} />
+                        </span>
+                        <div>
+                          <div className="text-xs font-extrabold text-emerald-950">
+                            Cẩm nang Thực tế từ Bedrock Knowledge Base (RAG)
+                          </div>
+                          <div className="text-[11px] text-emerald-700">
+                            Dữ liệu tham khảo giá vé, giờ mở cửa & ẩm thực được nhúng tự động vào AI
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white border border-emerald-200 text-emerald-700">
+                        {ragPreview?.isMock ? 'Local RAG Store' : 'AWS Bedrock KB'}
+                      </span>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={ragQuery}
+                        onChange={(e) => setRagQuery(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fetchRagInsights(ragQuery); } }}
+                        placeholder="Hỏi nhanh cẩm nang (VD: Giá vé cáp treo, đặc sản Đà Nẵng...)"
+                        className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fetchRagInsights(ragQuery)}
+                        disabled={ragLoading}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer border-none disabled:opacity-50"
+                      >
+                        <FiSearch size={12} /> Tra cứu
+                      </button>
+                    </div>
+
+                    {ragLoading ? (
+                      <div className="text-xs text-emerald-700 italic py-1">Đang truy xuất dữ liệu cẩm nang RAG...</div>
+                    ) : ragPreview?.highlights?.length > 0 ? (
+                      <ul className="space-y-1.5 pl-1 m-0 list-none">
+                        {ragPreview.highlights.map((item, idx) => (
+                          <li key={idx} className="text-xs text-slate-700 flex items-start gap-2 leading-relaxed">
+                            <span className="text-emerald-600 font-bold">•</span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-slate-700 whitespace-pre-line m-0">{ragPreview?.text}</p>
+                    )}
+
+                    {ragPreview?.sources?.length > 0 && (
+                      <div className="pt-2 border-t border-emerald-200/60 flex flex-wrap gap-2 text-[11px] text-emerald-800">
+                        <span className="font-semibold">Nguồn trích dẫn:</span>
+                        {ragPreview.sources.map((src, sIdx) => (
+                          <span key={sIdx} className="px-2 py-0.5 rounded-md bg-white/80 border border-emerald-200 font-mono text-[10px]">
+                            📄 {src.title || src.file || src.location}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             )}
           </div>
