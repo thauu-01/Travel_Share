@@ -22,7 +22,10 @@ export function isAWSEnabled() {
 export const awsConfig = {
   region: process.env.AWS_REGION || 'ap-southeast-1',
   s3MediaBucket: process.env.S3_MEDIA_BUCKET || 'travelshare-media-vault-local',
-  cloudfrontDomain: process.env.CLOUDFRONT_DOMAIN || ''
+  cloudfrontDomain: process.env.CLOUDFRONT_DOMAIN || '',
+  bedrockModelId: process.env.BEDROCK_MODEL_ID || 'global.anthropic.claude-haiku-5-5',
+  bedrockJsonModelId: process.env.BEDROCK_JSON_MODEL_ID || 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+  bedrockKnowledgeBaseId: process.env.BEDROCK_KNOWLEDGE_BASE_ID || ''
 };
 
 export default {
