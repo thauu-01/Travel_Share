@@ -14,8 +14,8 @@ import notFoundHandler from './middlewares/notFound.middleware.js';
 const app = express();
 
 // Middlewares cơ bản
-app.use(express.json({ charset: 'utf8' }));
-app.use(express.urlencoded({ extended: true, charset: 'utf8' }));
+app.use(express.json({ limit: '10mb', charset: 'utf8' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb', charset: 'utf8' }));
 app.use(cookieParser());
 
 // Đảm bảo UTF-8 header

@@ -15,6 +15,7 @@ import paymentRoutes from './payment.routes.js';
 import statsRoutes from './stats.routes.js';
 import adminRoutes from './admin.routes.js';
 import uploadRoutes from './upload.routes.js';
+import aiRoutes from './ai.routes.js';
 
 import { globalLimiter, authLimiter, chatLimiter } from '../middlewares/rateLimiter.middleware.js';
 
@@ -40,6 +41,7 @@ router.use('/payment', paymentRoutes);
 router.use('/stats', statsRoutes);
 router.use('/admin', adminRoutes);
 router.use('/upload', uploadRoutes);
+router.use('/ai', aiRoutes);
 
 // Health check
 router.get('/health', (req, res) => {
