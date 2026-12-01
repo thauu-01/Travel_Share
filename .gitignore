@@ -29,6 +29,7 @@ logs/
 tmp/
 temp/
 legacy_backup/
+backend/uploads/
 
 # Build
 dist/
