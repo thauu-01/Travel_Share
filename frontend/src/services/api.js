@@ -101,8 +101,8 @@ export const postAPI = {
   getAll: (params) => API.get('/posts', { params }),
   getById: (id) => API.get(`/posts/${id}`),
   getTrending: () => API.get('/posts/trending'),
-  create: (data) => API.post('/posts', data, { headers: { 'Content-Type': 'multipart/form-data' } }),
-  update: (id, data) => API.put(`/posts/${id}`, data, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  create: (data) => API.post('/posts', data, data instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined),
+  update: (id, data) => API.put(`/posts/${id}`, data, data instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined),
   delete: (id) => API.delete(`/posts/${id}`),
   toggleLike: (id) => API.post(`/posts/${id}/like`),
 };

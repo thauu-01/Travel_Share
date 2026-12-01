@@ -375,7 +375,23 @@ export default function PostDetailPage() {
           </div>
 
           {/* Content */}
-          <div className="text-slate-700 leading-relaxed text-lg mb-10 whitespace-pre-wrap">{post.content}</div>
+          <div className="text-slate-700 leading-relaxed text-lg mb-6 whitespace-pre-wrap">{post.content}</div>
+
+          {/* Auto-tagged Labels (Amazon Rekognition / Mock) */}
+          {post.tags?.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 mb-8">
+              <span className="text-xs font-semibold text-slate-400 mr-1">Tags AI:</span>
+              {post.tags.map((tag, idx) => (
+                <Link
+                  key={`${tag}-${idx}`}
+                  to={`/search?q=${encodeURIComponent(tag)}`}
+                  className="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors no-underline"
+                >
+                  #{tag}
+                </Link>
+              ))}
+            </div>
+          )}
 
           {/* Attached Trip Card — Light Sky Blue */}
           {post.trip ? (

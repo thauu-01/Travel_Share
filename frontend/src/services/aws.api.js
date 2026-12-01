@@ -1,0 +1,37 @@
+import axios from 'axios';
+import API from './api';
+
+export const awsAPI = {
+  getPresignedUrl: ({ filename, contentType, folder = 'uploads' }) =>
+    API.post('/upload/presign', { filename, contentType, folder }),
+
+  analyzeImage: (fileKey) =>
+    API.post('/upload/analyze', { fileKey }),
+
+  /**
+   * Upload directly from browser to S3 Presigned URL (or local mock PUT endpoint).
+   * Uses a bare axios call without Authorization header so real S3 Presigned URL signatures stay valid.
+   */
+  uploadDirect: async (file, folder = 'uploads', onProgress) => {
+    const presignRes = await API.post('/upload/presign', {
+      filename: file.name,
+      contentType: file.type,
+      folder
+    });
+
+    const { uploadUrl, fileKey, publicUrl, isMock } = presignRes.data.data;
+
+    await axios.put(uploadUrl, file, {
+      headers: { 'Content-Type': file.type },
+      onUploadProgress: (event) => {
+        if (onProgress && event.total) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      }
+    });
+
+    return { fileKey, publicUrl, isMock };
+  }
+};
+
+export default awsAPI;

@@ -71,22 +71,18 @@ export default function EditPostPage() {
   const handleSubmit = async (formData) => {
     setSaving(true);
     try {
-      const fd = new FormData();
-      fd.append('title', formData.title);
-      fd.append('content', formData.content);
-      if (formData.place_id) fd.append('place_id', formData.place_id);
-      fd.append('trip_id', formData.trip_id || '');
-      fd.append('rating', formData.rating);
-      fd.append('status', formData.status);
+      const payload = {
+        title: formData.title,
+        content: formData.content,
+        place_id: formData.place_id || null,
+        trip_id: formData.trip_id || null,
+        rating: formData.rating,
+        status: formData.status,
+        ...(formData.imagesToRemove?.length > 0 ? { images_to_remove: formData.imagesToRemove } : {}),
+        ...(formData.uploadedImages?.length > 0 ? { uploaded_images: formData.uploadedImages } : {})
+      };
 
-      if (formData.imagesToRemove && formData.imagesToRemove.length > 0) {
-        formData.imagesToRemove.forEach(img => fd.append('images_to_remove', img));
-      }
-      if (formData.newImages && formData.newImages.length > 0) {
-        formData.newImages.forEach(img => fd.append('images', img));
-      }
-
-      await postAPI.update(id, fd);
+      await postAPI.update(id, payload);
       toast.success('Cập nhật bài viết thành công!');
       navigate(`/posts/${id}`);
     } catch (err) {

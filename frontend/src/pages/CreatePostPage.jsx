@@ -27,18 +27,16 @@ export default function CreatePostPage() {
   const handleSubmit = async (formData) => {
     setSubmitting(true);
     try {
-      const fd = new FormData();
-      fd.append('title', formData.title);
-      fd.append('content', formData.content);
-      if (formData.place_id) fd.append('place_id', formData.place_id);
-      if (formData.trip_id) fd.append('trip_id', formData.trip_id);
-      fd.append('rating', formData.rating);
+      const payload = {
+        title: formData.title,
+        content: formData.content,
+        rating: formData.rating,
+        ...(formData.place_id ? { place_id: formData.place_id } : {}),
+        ...(formData.trip_id ? { trip_id: formData.trip_id } : {}),
+        ...(formData.uploadedImages?.length > 0 ? { uploaded_images: formData.uploadedImages } : {})
+      };
 
-      if (formData.newImages && formData.newImages.length > 0) {
-        formData.newImages.forEach(img => fd.append('images', img));
-      }
-
-      const res = await postAPI.create(fd);
+      const res = await postAPI.create(payload);
       toast.success('Đăng bài viết thành công!');
       const createdPost = res.data.data;
       navigate(`/posts/${createdPost.id || createdPost._id}`);

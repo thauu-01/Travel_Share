@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { FiImage, FiSend, FiSave, FiMapPin, FiPlus, FiX, FiCalendar, FiStar, FiArrowLeft, FiAlertCircle } from 'react-icons/fi';
+import React, { useState, useEffect } from 'react';
+import { FiSend, FiSave, FiMapPin, FiPlus, FiCalendar, FiStar, FiArrowLeft } from 'react-icons/fi';
 import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { placeAPI } from '../../services/api';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
+import { ImageUploader } from './ImageUploader';
 
 // Leaflet default marker icon fix
 delete L.Icon.Default.prototype._getIconUrl;
@@ -59,13 +60,10 @@ export function PostForm({
   submitting = false,
   onCancel
 }) {
-  const fileInputRef = useRef(null);
-
   const [form, setForm] = useState(initialValues);
   const [currentExistingImages, setCurrentExistingImages] = useState(existingImages);
   const [imagesToRemove, setImagesToRemove] = useState([]);
-  const [newImages, setNewImages] = useState([]);
-  const [newPreviews, setNewPreviews] = useState([]);
+  const [uploadedImages, setUploadedImages] = useState([]);
 
   // Local place list (can be updated when a new place is created)
   const [localPlaces, setLocalPlaces] = useState(places);
@@ -189,39 +187,12 @@ export function PostForm({
       .catch(() => {});
   };
 
-  // Image handlers
-  const handleImageChange = (e) => {
-    const files = Array.from(e.target.files);
-    if (!files.length) return;
-
-    const totalImages = currentExistingImages.length + newImages.length + files.length;
-    if (totalImages > 10) {
-      toast.error('Tối đa 10 hình ảnh cho một bài viết');
-      return;
+  const handleRemoveExistingImage = (img) => {
+    const imgUrl = typeof img === 'string' ? img : img?.image_url;
+    setCurrentExistingImages(prev => prev.filter(item => (typeof item === 'string' ? item : item?.image_url) !== imgUrl));
+    if (imgUrl) {
+      setImagesToRemove(prev => [...prev, imgUrl]);
     }
-
-    const validFiles = files.filter(f => {
-      if (f.size > 5 * 1024 * 1024) {
-        toast.error(`${f.name} vượt quá 5MB`);
-        return false;
-      }
-      return true;
-    });
-
-    const previews = validFiles.map(f => URL.createObjectURL(f));
-    setNewImages(prev => [...prev, ...validFiles]);
-    setNewPreviews(prev => [...prev, ...previews]);
-  };
-
-  const handleRemoveExistingImage = (imgUrl) => {
-    setCurrentExistingImages(prev => prev.filter(img => img !== imgUrl));
-    setImagesToRemove(prev => [...prev, imgUrl]);
-  };
-
-  const handleRemoveNewImage = (index) => {
-    URL.revokeObjectURL(newPreviews[index]);
-    setNewImages(prev => prev.filter((_, i) => i !== index));
-    setNewPreviews(prev => prev.filter((_, i) => i !== index));
   };
 
   // Handle create new place inline
@@ -264,6 +235,8 @@ export function PostForm({
     }
   };
 
+  const isUploadingImages = uploadedImages.some((item) => item.status === 'uploading');
+
   // Submit form
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -275,10 +248,18 @@ export function PostForm({
       toast.error('Vui lòng nhập nội dung bài viết');
       return;
     }
+    if (isUploadingImages) {
+      toast.error('Vui lòng đợi hình ảnh tải lên hoàn tất');
+      return;
+    }
+
+    const completedImages = uploadedImages
+      .filter((item) => item.status === 'done' && item.url)
+      .map((item) => ({ url: item.url, key: item.key }));
 
     onSubmit({
       ...form,
-      newImages,
+      uploadedImages: completedImages,
       existingImages: currentExistingImages,
       imagesToRemove
     });
@@ -486,87 +467,15 @@ export function PostForm({
         />
       </div>
 
-      {/* Quản lý hình ảnh */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-              <FiImage className="text-purple-500" /> Hình ảnh đính kèm (Tối đa 10 ảnh)
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">Mỗi ảnh không quá 5MB. Định dạng JPG, PNG, WEBP.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="px-3.5 py-1.5 rounded-xl border border-purple-200 bg-purple-50 text-purple-700 text-xs font-semibold hover:bg-purple-100 flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <FiPlus size={14} /> Thêm ảnh
-          </button>
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleImageChange}
-            multiple
-            accept="image/*"
-            className="hidden"
-          />
-        </div>
-
-        {/* Existing Images (Edit mode) */}
-        {currentExistingImages.length > 0 && (
-          <div>
-            <div className="text-xs font-medium text-slate-500 mb-2">Ảnh hiện có:</div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {currentExistingImages.map((img, idx) => (
-                <div key={idx} className="relative group rounded-xl overflow-hidden aspect-video border border-slate-200">
-                  <img src={img} alt={`Existing ${idx}`} className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveExistingImage(img)}
-                    className="absolute top-2 right-2 w-7 h-7 bg-red-600/80 hover:bg-red-600 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                    title="Xóa ảnh này"
-                  >
-                    <FiX size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* New Selected Images */}
-        {newPreviews.length > 0 && (
-          <div>
-            <div className="text-xs font-medium text-slate-500 mb-2">Ảnh mới thêm:</div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {newPreviews.map((preview, idx) => (
-                <div key={idx} className="relative group rounded-xl overflow-hidden aspect-video border border-blue-200">
-                  <img src={preview} alt={`Preview ${idx}`} className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveNewImage(idx)}
-                    className="absolute top-2 right-2 w-7 h-7 bg-red-600/80 hover:bg-red-600 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                    title="Xóa ảnh này"
-                  >
-                    <FiX size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {currentExistingImages.length === 0 && newPreviews.length === 0 && (
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-slate-200 rounded-xl p-8 text-center cursor-pointer hover:border-purple-300 hover:bg-purple-50/20 transition-all"
-          >
-            <FiImage className="mx-auto text-3xl text-slate-300 mb-2" />
-            <div className="text-xs font-semibold text-slate-600">Bấm vào đây để chọn ảnh từ máy tính</div>
-            <div className="text-[11px] text-slate-400 mt-1">Hỗ trợ chọn nhiều ảnh cùng lúc</div>
-          </div>
-        )}
-      </div>
+      {/* Quản lý hình ảnh (S3 Direct Upload) */}
+      <ImageUploader
+        existingImages={currentExistingImages}
+        uploadedImages={uploadedImages}
+        onUploadedChange={setUploadedImages}
+        onRemoveExisting={handleRemoveExistingImage}
+        maxImages={10}
+        folder="uploads"
+      />
 
       {/* Action buttons */}
       <div className="flex items-center justify-end gap-3 pt-2">
@@ -583,10 +492,10 @@ export function PostForm({
         <Button
           type="submit"
           variant="primary"
-          loading={submitting}
+          loading={submitting || isUploadingImages}
           icon={isEdit ? FiSave : FiSend}
         >
-          {isEdit ? 'Lưu thay đổi' : 'Đăng bài viết ngay'}
+          {isUploadingImages ? 'Đang tải ảnh...' : (isEdit ? 'Lưu thay đổi' : 'Đăng bài viết ngay')}
         </Button>
       </div>
     </form>
