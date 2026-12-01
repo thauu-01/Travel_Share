@@ -368,6 +368,25 @@ Resources:
         - Key: Project
           Value: !Ref ProjectName
 
+  RAGKnowledgeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${ProjectName}-rag-knowledge-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-rag-knowledge'
+        - Key: Project
+          Value: !Ref ProjectName
+
   # =========================================================================
   # 4. SECRETS MANAGER & LOGGING
   # =========================================================================
@@ -449,6 +468,30 @@ Resources:
                 Resource:
                   - !GetAtt MediaBucket.Arn
                   - !Sub '${MediaBucket.Arn}/*'
+        - PolicyName: BedrockAndRAGAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub 'arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/global.anthropic.*'
+                  - 'arn:aws:bedrock:*::foundation-model/anthropic.claude-*'
+              - Effect: Allow
+                Action:
+                  - bedrock:Retrieve
+                  - bedrock:RetrieveAndGenerate
+                Resource:
+                  - !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*'
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt RAGKnowledgeBucket.Arn
+                  - !Sub '${RAGKnowledgeBucket.Arn}/*'
 
   # =========================================================================
   # 6. LOAD BALANCING (ALB + Target Group)
@@ -548,6 +591,8 @@ Resources:
               Value: !Ref AWS::Region
             - Name: S3_MEDIA_BUCKET
               Value: !Ref MediaBucket
+            - Name: S3_RAG_BUCKET
+              Value: !Ref RAGKnowledgeBucket
           Secrets:
             - Name: MONGODB_URI
               ValueFrom: !Sub '${AppSecret}:MONGODB_URI::'
@@ -728,6 +773,12 @@ Outputs:
     Value: !Ref MediaBucket
     Export:
       Name: !Sub '${ProjectName}-MediaBucket-${Environment}'
+
+  RAGKnowledgeBucketName:
+    Description: S3 RAG Knowledge Base Source Bucket Name
+    Value: !Ref RAGKnowledgeBucket
+    Export:
+      Name: !Sub '${ProjectName}-RAGKnowledgeBucket-${Environment}'
 
   ECSClusterName:
     Description: ECS Cluster Name
