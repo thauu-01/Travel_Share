@@ -8,6 +8,12 @@ export const awsAPI = {
   analyzeImage: (fileKey) =>
     API.post('/upload/analyze', { fileKey }),
 
+  visualTripPlanner: (payload) =>
+    API.post('/ai/visual-trip-planner', payload),
+
+  ragSearch: (query) =>
+    API.post('/ai/rag-search', { query }),
+
   /**
    * Upload directly from browser to S3 Presigned URL (or local mock PUT endpoint).
    * Uses a bare axios call without Authorization header so real S3 Presigned URL signatures stay valid.

@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { tripAPI, paymentAPI, authAPI } from '../services/api';
+import awsAPI from '../services/aws.api';
 import toast from 'react-hot-toast';
 import {
   FiZap, FiMapPin, FiCalendar, FiDollarSign, FiHeart, FiLock,
-  FiStar, FiArrowLeft, FiCheck, FiMessageSquare, FiShield
+  FiStar, FiArrowLeft, FiCheck, FiMessageSquare, FiShield, FiCamera, FiX
 } from 'react-icons/fi';
 
 const POPULAR_DESTINATIONS = [
@@ -64,6 +65,9 @@ export default function AITripPlannerPage() {
   const isVIP = user?.is_vip ?? false;
   const hasCredits = isVIP || aiCredits > 0;
 
+  const [mode, setMode] = useState('destination'); // 'destination' | 'vision'
+  const [visionImage, setVisionImage] = useState(null); // { base64, mediaType, preview, name }
+  const visionInputRef = useRef(null);
   const [form, setForm] = useState({
     province: '',
     total_days: 3,
@@ -78,11 +82,54 @@ export default function AITripPlannerPage() {
     setForm(f => ({ ...f, province: pName }));
   };
 
+  const handleSelectVisionImage = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Vui lòng chọn file ảnh hợp lệ');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Ảnh không được vượt quá 5MB');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result;
+      const base64 = String(dataUrl).split(',')[1] || '';
+      setVisionImage({
+        base64,
+        mediaType: file.type,
+        preview: dataUrl,
+        name: file.name
+      });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleGenerate = async () => {
-    if (!form.province) return toast.error('Vui lòng chọn địa điểm du lịch');
+    if (mode === 'destination' && !form.province) {
+      return toast.error('Vui lòng chọn địa điểm du lịch');
+    }
+    if (mode === 'vision' && !visionImage) {
+      return toast.error('Vui lòng tải lên hình ảnh địa danh');
+    }
+
     setLoading(true);
     try {
-      const res = await tripAPI.generateAI(form);
+      const res = mode === 'vision'
+        ? await awsAPI.visualTripPlanner({
+            imageBase64: visionImage.base64,
+            mediaType: visionImage.mediaType,
+            userPrompt: form.note || 'Nhận diện địa danh trong ảnh và lập lịch trình chi tiết kèm giá vé thực tế',
+            total_days: form.total_days,
+            style: form.style,
+            budget: form.budget
+          })
+        : await tripAPI.generateAI(form);
+
       toast.success(res.data.message || '🎉 AI đã tạo lịch trình thành công!');
       const newTrip = res.data.data;
       navigate(`/trips?id=${newTrip._id || newTrip.id}`);
@@ -138,7 +185,7 @@ export default function AITripPlannerPage() {
           <div className="relative z-10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
             <div>
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold mb-3 backdrop-blur-md shadow-sm">
-                <FiZap size={13} className="text-amber-300" /> Sức Mạnh Groq Compound Mini
+                <FiZap size={13} className="text-amber-300" /> Sức Mạnh Amazon Bedrock Claude Haiku + RAG
               </div>
               <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight drop-shadow-md">
                 ✨ Trợ Lý AI Tạo Lịch Trình Du Lịch
@@ -169,71 +216,145 @@ export default function AITripPlannerPage() {
         {/* Main Form Container */}
         <div className="space-y-8">
 
-          {/* STEP 1: DESTINATION */}
+          {/* STEP 1: DESTINATION OR BEDROCK VISION */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-md shadow-slate-200/50">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-extrabold text-sm">
-                1
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-extrabold text-sm">
+                  1
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <FiMapPin className="text-blue-600" /> Chọn Địa Điểm Chuyến Đi
+                  </h3>
+                  <p className="text-xs text-slate-500">Chọn điểm đến trực tiếp hoặc tải ảnh để Bedrock Vision nhận diện</p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <FiMapPin className="text-blue-600" /> Chọn Địa Điểm Chuyến Đi
-                </h3>
-                <p className="text-xs text-slate-500">Chọn từ danh sách địa điểm nổi tiếng hoặc chọn tỉnh thành</p>
-              </div>
-            </div>
 
-            {/* Grid of Popular Destinations */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-5">
-              {POPULAR_DESTINATIONS.map(d => (
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 self-start">
                 <button
-                  key={d.name}
                   type="button"
-                  onClick={() => handleSelectProvince(d.name)}
-                  className={`relative rounded-2xl overflow-hidden h-36 border text-left transition-all cursor-pointer group ${form.province === d.name
-                      ? 'border-blue-600 ring-4 ring-blue-500/20 scale-[1.02] shadow-lg shadow-blue-500/15'
-                      : 'border-slate-200 hover:border-slate-300 hover:shadow-md'
-                    }`}
+                  onClick={() => setMode('destination')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${
+                    mode === 'destination'
+                      ? 'bg-white text-blue-600 shadow-sm'
+                      : 'bg-transparent text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  <img
-                    src={d.image}
-                    alt={d.name}
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                    onError={(e) => {
-                      e.target.onerror = null;
-                      e.target.src = 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop&q=80';
-                    }}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent" />
-
-                  {form.province === d.name && (
-                    <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg">
-                      <FiCheck size={14} />
-                    </div>
-                  )}
-
-                  <div className="absolute bottom-3 left-3 right-3">
-                    <div className="font-bold text-white text-sm">{d.name}</div>
-                    <div className="text-[11px] text-slate-200 line-clamp-1 mt-0.5 opacity-90">{d.desc}</div>
-                  </div>
+                  🗺️ Chọn Điểm Đến
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setMode('vision')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none flex items-center gap-1.5 ${
+                    mode === 'vision'
+                      ? 'bg-white text-purple-600 shadow-sm'
+                      : 'bg-transparent text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FiCamera size={13} /> Ảnh Địa Danh (Vision AI)
+                </button>
+              </div>
             </div>
 
-            {/* Custom Dropdown */}
-            <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <span className="text-xs text-slate-500 font-semibold">Hoặc chọn tỉnh / thành phố khác:</span>
-              <select
-                value={form.province}
-                onChange={e => handleSelectProvince(e.target.value)}
-                className="w-full sm:w-64 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 font-semibold text-sm border border-slate-200 outline-none focus:border-blue-600 focus:bg-white transition-all cursor-pointer"
-              >
-                <option value="">-- Chọn tỉnh thành --</option>
-                {ALL_PROVINCES.map(p => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-            </div>
+            {mode === 'vision' ? (
+              <div className="rounded-2xl border-2 border-dashed border-purple-200 bg-purple-50/30 p-6 text-center">
+                <input
+                  type="file"
+                  ref={visionInputRef}
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleSelectVisionImage}
+                  className="hidden"
+                />
+                {visionImage ? (
+                  <div className="relative inline-block max-w-md w-full rounded-2xl overflow-hidden shadow-md border border-purple-200 bg-white">
+                    <img
+                      src={visionImage.preview}
+                      alt={visionImage.name}
+                      className="w-full max-h-64 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setVisionImage(null)}
+                      className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-red-600/85 text-white flex items-center justify-center hover:bg-red-600 border-none cursor-pointer shadow"
+                      title="Xóa ảnh"
+                    >
+                      <FiX size={16} />
+                    </button>
+                    <div className="px-4 py-2 text-xs font-semibold text-purple-800 bg-purple-50 border-t border-purple-100 truncate">
+                      📸 {visionImage.name} — Sẵn sàng phân tích bằng Bedrock Vision
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => visionInputRef.current?.click()}
+                    className="py-6 cursor-pointer"
+                  >
+                    <FiCamera className="mx-auto text-4xl text-purple-400 mb-3" />
+                    <div className="text-sm font-bold text-slate-800">
+                      Tải lên ảnh địa danh du lịch (VD: Cầu Vàng, Hồ Xuân Hương, Phố cổ...)
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Amazon Bedrock Multimodal sẽ tự động nhận diện địa điểm trong ảnh và lập lịch trình chi tiết
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Grid of Popular Destinations */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-5">
+                  {POPULAR_DESTINATIONS.map(d => (
+                    <button
+                      key={d.name}
+                      type="button"
+                      onClick={() => handleSelectProvince(d.name)}
+                      className={`relative rounded-2xl overflow-hidden h-36 border text-left transition-all cursor-pointer group ${form.province === d.name
+                          ? 'border-blue-600 ring-4 ring-blue-500/20 scale-[1.02] shadow-lg shadow-blue-500/15'
+                          : 'border-slate-200 hover:border-slate-300 hover:shadow-md'
+                        }`}
+                    >
+                      <img
+                        src={d.image}
+                        alt={d.name}
+                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                        onError={(e) => {
+                          e.target.onerror = null;
+                          e.target.src = 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent" />
+
+                      {form.province === d.name && (
+                        <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg">
+                          <FiCheck size={14} />
+                        </div>
+                      )}
+
+                      <div className="absolute bottom-3 left-3 right-3">
+                        <div className="font-bold text-white text-sm">{d.name}</div>
+                        <div className="text-[11px] text-slate-200 line-clamp-1 mt-0.5 opacity-90">{d.desc}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Custom Dropdown */}
+                <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500 font-semibold">Hoặc chọn tỉnh / thành phố khác:</span>
+                  <select
+                    value={form.province}
+                    onChange={e => handleSelectProvince(e.target.value)}
+                    className="w-full sm:w-64 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 font-semibold text-sm border border-slate-200 outline-none focus:border-blue-600 focus:bg-white transition-all cursor-pointer"
+                  >
+                    <option value="">-- Chọn tỉnh thành --</option>
+                    {ALL_PROVINCES.map(p => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
 
           {/* STEP 2: DURATION */}
@@ -370,14 +491,14 @@ export default function AITripPlannerPage() {
                 <button
                   type="button"
                   onClick={handleGenerate}
-                  disabled={loading || !form.province}
+                  disabled={loading || (mode === 'destination' ? !form.province : !visionImage)}
                   className="w-full py-4 px-8 rounded-2xl font-extrabold text-base transition-all cursor-pointer border-none flex items-center justify-center gap-3 text-white disabled:opacity-50 shadow-xl shadow-blue-500/25 hover:scale-[1.01] active:scale-[0.99]"
                   style={{ background: 'linear-gradient(135deg, #2563eb, #4f46e5)' }}
                 >
                   {loading ? (
                     <>
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Groq AI Đang Tạo Lịch Trình... (vui lòng chờ 5-10s)
+                      Bedrock AI Đang Tạo Lịch Trình... (vui lòng chờ 5-10s)
                     </>
                   ) : (
                     <>
