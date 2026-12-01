@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
 import { invokeBedrockText, invokeBedrockMultimodal } from '../../../src/aws/bedrock.service.js';
-import { retrieveAndGenerate } from '../../../src/aws/bedrock.rag.service.js';
+import { retrieveAndGenerate, listRagGuides } from '../../../src/aws/bedrock.rag.service.js';
 import tripService from '../../../src/services/trip.service.js';
 import userRepository from '../../../src/repositories/user.repository.js';
 import tripRepository from '../../../src/repositories/trip.repository.js';
@@ -35,11 +35,24 @@ describe('AWS Module 2 & 2.5: Bedrock Text, Multimodal Vision & RAG Unit Tests',
     assert.strictEqual(parsed.detected_location, 'Phú Quốc');
   });
 
-  it('retrieveAndGenerate (Mock RAG) đọc dữ liệu cẩm nang thực tế từ aws/rag-data/*.md', async () => {
+  it('retrieveAndGenerate (Mock RAG) đọc dữ liệu cẩm nang thực tế từ aws/rag-data/*.md và hỗ trợ tìm kiếm không dấu', async () => {
+    const guides = await listRagGuides();
+    assert.strictEqual(guides.length, 12);
+
     const danangRag = await retrieveAndGenerate('Giá vé Bà Nà Hills Đà Nẵng');
     assert.strictEqual(danangRag.isMock, true);
     assert.ok(danangRag.text.includes('Bà Nà Hills'));
     assert.ok(danangRag.text.includes('900.000đ'));
+    assert.ok(danangRag.highlights.length > 0);
+    assert.strictEqual(danangRag.sources[0]?.file, 'danang.md');
+
+    const hoianUnaccented = await retrieveAndGenerate('gia ve pho co hoi an');
+    assert.ok(hoianUnaccented.text.includes('Chùa Cầu'));
+    assert.strictEqual(hoianUnaccented.sources[0]?.file, 'hoian.md');
+
+    const sapaRag = await retrieveAndGenerate('Cáp treo Fansipan Sapa');
+    assert.ok(sapaRag.text.includes('Fansipan'));
+    assert.strictEqual(sapaRag.sources[0]?.file, 'sapa.md');
 
     const dalatRag = await retrieveAndGenerate('Đồi chè Cầu Đất Đà Lạt');
     assert.ok(dalatRag.text.includes('Thác Datanla'));

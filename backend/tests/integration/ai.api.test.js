@@ -92,5 +92,19 @@ describe('Integration: AI Visual Trip Planner & RAG Endpoints', () => {
     assert.strictEqual(data.isMock, true);
     assert.ok(data.text.includes('Bà Nà Hills'));
     assert.ok(data.text.includes('Cầu Rồng'));
+    assert.ok(Array.isArray(data.highlights));
+    assert.strictEqual(data.sources[0]?.file, 'danang.md');
+  });
+
+  it('GET /api/ai/rag-guides từ chối khi chưa đăng nhập (401) và trả danh sách 12 cẩm nang khi đã đăng nhập', async () => {
+    const unauth = await httpRequest(`${baseUrl}/api/ai/rag-guides`);
+    assert.strictEqual(unauth.status, 401);
+
+    const res = await httpRequest(`${baseUrl}/api/ai/rag-guides`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${validToken}` }
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.json()?.data?.length, 12);
   });
 });
