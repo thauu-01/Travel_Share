@@ -107,4 +107,103 @@ describe('Integration: AI Visual Trip Planner & RAG Endpoints', () => {
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.json()?.data?.length, 12);
   });
+
+  it('POST /api/ai/route-matrix xác thực, kiểm tra đầu vào và trả về lộ trình tối ưu (Routes v2 Mock)', async () => {
+    const unauth = await httpRequest(`${baseUrl}/api/ai/route-matrix`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ waypoints: [] })
+    });
+    assert.strictEqual(unauth.status, 401);
+
+    const invalid = await httpRequest(`${baseUrl}/api/ai/route-matrix`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validToken}`
+      },
+      body: JSON.stringify({ waypoints: [{ name: 'A', lat: 16.05, lng: 108.2 }] })
+    });
+    assert.strictEqual(invalid.status, 400);
+
+    const validRes = await httpRequest(`${baseUrl}/api/ai/route-matrix`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validToken}`
+      },
+      body: JSON.stringify({
+        travelMode: 'Scooter',
+        waypoints: [
+          { name: 'Cầu Rồng', lat: 16.061, lng: 108.227 },
+          { name: 'Bà Nà Hills', lat: 15.997, lng: 107.988 },
+          { name: 'Biển Mỹ Khê', lat: 16.059, lng: 108.248 }
+        ]
+      })
+    });
+    assert.strictEqual(validRes.status, 200);
+    const data = validRes.json()?.data;
+    assert.strictEqual(data.isMock, true);
+    assert.strictEqual(data.travelMode, 'Scooter');
+    assert.strictEqual(data.optimizedWaypoints.length, 3);
+    assert.strictEqual(data.optimizedWaypoints[1].name, 'Biển Mỹ Khê');
+    assert.strictEqual(data.polylineCoordinates.length, 3);
+    assert.ok(data.savedDistanceMeters > 0);
+  });
+
+  it('POST /api/ai/routes xác thực, kiểm tra travelMode/tọa độ và trả về tuyến đường cong + bước chỉ dẫn', async () => {
+    const unauth = await httpRequest(`${baseUrl}/api/ai/routes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert.strictEqual(unauth.status, 401);
+
+    const badMode = await httpRequest(`${baseUrl}/api/ai/routes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validToken}`
+      },
+      body: JSON.stringify({
+        origin: { lat: 21.0285, lng: 105.8542 },
+        destination: { lat: 21.0367, lng: 105.8347 },
+        travelMode: 'Train'
+      })
+    });
+    assert.strictEqual(badMode.status, 400);
+
+    const badCoords = await httpRequest(`${baseUrl}/api/ai/routes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validToken}`
+      },
+      body: JSON.stringify({
+        origin: { lat: 95, lng: 105.8542 },
+        destination: { lat: 21.0367, lng: 105.8347 },
+        travelMode: 'Car'
+      })
+    });
+    assert.strictEqual(badCoords.status, 400);
+
+    const validRes = await httpRequest(`${baseUrl}/api/ai/routes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validToken}`
+      },
+      body: JSON.stringify({
+        origin: { name: 'Vị trí của bạn', lat: 21.0285, lng: 105.8542 },
+        destination: { name: 'Lăng Bác', lat: 21.0367, lng: 105.8347 },
+        travelMode: 'Car'
+      })
+    });
+    assert.strictEqual(validRes.status, 200);
+    const route = validRes.json()?.data;
+    assert.strictEqual(route.isMock, true);
+    assert.ok(route.polylineCoordinates.length > 2);
+    assert.ok(route.steps.length >= 3);
+    assert.ok(route.totalDistanceMeters > 1500);
+  });
 });
