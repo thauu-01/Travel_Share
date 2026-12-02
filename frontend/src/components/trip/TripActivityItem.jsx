@@ -1,10 +1,11 @@
 import React from 'react';
 import { FiMapPin, FiEdit2, FiTrash2 } from 'react-icons/fi';
 
-export function TripActivityItem({ item, index, isOwner, onEdit, onDelete }) {
+export function TripActivityItem({ item, index, isOwner, onEdit, onDelete, onDirections }) {
   const placeName = item.custom_place_name || item.place?.name || 'Điểm đến không tên';
   const province = item.custom_province || item.place?.province || item.place?.address || '';
   const imageUrl = item.place?.images?.[0] || item.place?.cover_image || null;
+  const hasCoords = Boolean(item.place?.latitude && item.place?.longitude);
 
   return (
     <div className="flex items-start gap-3.5 p-3.5 rounded-xl border border-slate-100 hover:border-blue-200 bg-white hover:shadow-sm transition-all group">
@@ -47,27 +48,45 @@ export function TripActivityItem({ item, index, isOwner, onEdit, onDelete }) {
         )}
       </div>
 
-      {/* Owner controls */}
-      {isOwner && (
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      {/* Actions */}
+      <div className="flex items-center gap-1 shrink-0">
+        {hasCoords && onDirections && (
           <button
             type="button"
-            onClick={() => onEdit(item)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-            title="Chỉnh sửa hoạt động"
+            onClick={() => onDirections({
+              id: item.place.id || item.id,
+              name: placeName,
+              province,
+              lat: parseFloat(item.place.latitude),
+              lng: parseFloat(item.place.longitude)
+            })}
+            className="px-2 py-1 rounded-lg text-[11px] font-bold bg-sky-50 text-sky-700 hover:bg-sky-100 border-none cursor-pointer transition-colors"
+            title="Chỉ đường từ vị trí hiện tại"
           >
-            <FiEdit2 size={13} />
+            🧭 Chỉ đường
           </button>
-          <button
-            type="button"
-            onClick={() => onDelete(item.id)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-            title="Xóa khỏi lịch trình"
-          >
-            <FiTrash2 size={13} />
-          </button>
-        </div>
-      )}
+        )}
+        {isOwner && (
+          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+            <button
+              type="button"
+              onClick={() => onEdit(item)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+              title="Chỉnh sửa hoạt động"
+            >
+              <FiEdit2 size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(item.id)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+              title="Xóa khỏi lịch trình"
+            >
+              <FiTrash2 size={13} />
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

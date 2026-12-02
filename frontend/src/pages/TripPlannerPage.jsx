@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { TripSidebar } from '../components/trip/TripSidebar';
 import { TripHeader } from '../components/trip/TripHeader';
 import { TripDayCard } from '../components/trip/TripDayCard';
+import { RouteMap } from '../components/trip/RouteMap';
 import { CreateTripModal } from '../components/trip/CreateTripModal';
 import { EditTripModal } from '../components/trip/EditTripModal';
 import { AddPlaceModal } from '../components/trip/AddPlaceModal';
@@ -38,8 +39,40 @@ export default function TripPlannerPage() {
   const [savingActivity, setSavingActivity] = useState(false);
 
   const [addingDay, setAddingDay] = useState(false);
+  const [routeDayFilter, setRouteDayFilter] = useState('all');
+  const [directionsTarget, setDirectionsTarget] = useState(null);
+  const [directionsTrigger, setDirectionsTrigger] = useState(0);
+  const routeMapRef = React.useRef(null);
+
+  const handleStartDirections = (targetPlace) => {
+    setDirectionsTarget(targetPlace);
+    setDirectionsTrigger((c) => c + 1);
+    setTimeout(() => {
+      routeMapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
 
   const isOwner = selectedTrip ? String(selectedTrip.user_id) === String(user?.id) : true;
+
+  const routeWaypoints = React.useMemo(() => {
+    if (!selectedTrip?.days) return [];
+    const targetDays = routeDayFilter === 'all'
+      ? selectedTrip.days
+      : selectedTrip.days.filter((d) => String(d.id) === String(routeDayFilter));
+
+    return targetDays.flatMap((day) =>
+      (day.places || [])
+        .filter((tp) => tp.place?.latitude && tp.place?.longitude)
+        .map((tp) => ({
+          id: tp.place.id || tp.id,
+          name: tp.place.name || tp.custom_place_name,
+          province: tp.place.province || tp.custom_province || '',
+          lat: parseFloat(tp.place.latitude),
+          lng: parseFloat(tp.place.longitude),
+          dayNumber: day.day_number
+        }))
+    );
+  }, [selectedTrip, routeDayFilter]);
 
   // Load places for dropdown
   useEffect(() => {
@@ -316,6 +349,34 @@ export default function TripPlannerPage() {
               onOpenCreate={() => setShowCreateModal(true)}
             />
 
+            {/* RouteMap (AWS Location Service Routes v2) */}
+            {selectedTrip && (directionsTarget || routeWaypoints.length >= 1) && (
+              <div ref={routeMapRef} className="space-y-2 scroll-mt-24">
+                {!directionsTarget && routeWaypoints.length > 0 && (
+                  <div className="flex items-center justify-end gap-2">
+                    <span className="text-xs font-semibold text-slate-500">Phạm vi bản đồ:</span>
+                    <select
+                      value={routeDayFilter}
+                      onChange={(e) => setRouteDayFilter(e.target.value)}
+                      className="px-3 py-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none"
+                    >
+                      <option value="all">Toàn bộ lịch trình</option>
+                      {(selectedTrip.days || []).map((d) => (
+                        <option key={d.id} value={d.id}>Ngày {d.day_number}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <RouteMap
+                  waypoints={routeWaypoints}
+                  directionsTarget={directionsTarget}
+                  directionsTrigger={directionsTrigger}
+                  onClearDirections={() => setDirectionsTarget(null)}
+                  title={`Lộ trình tối ưu — ${selectedTrip.title}`}
+                />
+              </div>
+            )}
+
             {/* Days list */}
             {selectedTrip && (
               <div className="space-y-4">
@@ -329,6 +390,7 @@ export default function TripPlannerPage() {
                     onDeleteDay={handleDeleteDay}
                     onEditActivity={(act) => handleOpenEditActivity(day.id, act)}
                     onDeleteActivity={handleDeleteActivity}
+                    onDirections={handleStartDirections}
                   />
                 ))}
               </div>

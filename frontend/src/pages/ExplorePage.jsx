@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import { placeAPI, categoryAPI } from '../services/api';
-import { FiMapPin, FiStar, FiEye } from 'react-icons/fi';
+import { FiMapPin, FiStar, FiEye, FiNavigation, FiCheck, FiPlus, FiX } from 'react-icons/fi';
+import { RouteMap } from '../components/trip/RouteMap';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
@@ -19,6 +20,40 @@ export default function ExplorePage() {
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [loading, setLoading] = useState(true);
+  const [routeWaypoints, setRouteWaypoints] = useState([]);
+  const [directionsTarget, setDirectionsTarget] = useState(null);
+  const [directionsTrigger, setDirectionsTrigger] = useState(0);
+  const routeSectionRef = useRef(null);
+
+  const handleStartDirections = (place) => {
+    const lat = parseFloat(place.latitude);
+    const lng = parseFloat(place.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    setDirectionsTarget({
+      id: place.id,
+      name: place.name,
+      province: place.province,
+      lat,
+      lng
+    });
+    setDirectionsTrigger((c) => c + 1);
+    setTimeout(() => {
+      routeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
+  const toggleRouteWaypoint = (place) => {
+    const lat = parseFloat(place.latitude);
+    const lng = parseFloat(place.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    setRouteWaypoints((prev) => {
+      const exists = prev.some((p) => String(p.id) === String(place.id));
+      if (exists) return prev.filter((p) => String(p.id) !== String(place.id));
+      return [...prev, { id: place.id, name: place.name, province: place.province, lat, lng }];
+    });
+  };
 
   useEffect(() => {
     categoryAPI.getAll().then(r => setCategories(r.data.data || []));
@@ -84,16 +119,69 @@ export default function ExplorePage() {
                       <span className="flex items-center gap-1"><FiStar className="text-amber-500"/> {place.avg_rating}/5</span>
                       <span className="flex items-center gap-1"><FiEye className="text-blue-500"/> {place.view_count}</span>
                     </div>
-                    <Link to={`/search?province=${place.province}`}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1">
-                      Xem bài viết <span className="text-lg leading-none">→</span>
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                      <Link to={`/search?province=${place.province}`}
+                        className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1">
+                        Xem bài viết <span>→</span>
+                      </Link>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleStartDirections(place)}
+                          className="px-2 py-1 rounded-lg text-[11px] font-bold bg-sky-50 text-sky-700 hover:bg-sky-100 border-none cursor-pointer"
+                        >
+                          🧭 Chỉ đường
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleRouteWaypoint(place)}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold border-none cursor-pointer ${
+                            routeWaypoints.some((w) => String(w.id) === String(place.id))
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                          }`}
+                        >
+                          {routeWaypoints.some((w) => String(w.id) === String(place.id)) ? '✓ Trong lộ trình' : '+ Lộ trình'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </Popup>
               </Marker>
             ))}
           </MapContainer>
         </div>
+
+        {/* ROUTE PLANNER & DIRECTIONS PANEL (AWS Location Routes v2) */}
+        {(directionsTarget || routeWaypoints.length > 0) && (
+          <div ref={routeSectionRef} className="mb-10 space-y-3 scroll-mt-24">
+            {!directionsTarget && routeWaypoints.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-3 rounded-2xl border border-blue-100 shadow-sm">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                  <FiNavigation className="text-blue-600" />
+                  <span>Đã chọn {routeWaypoints.length} điểm đến để tính lộ trình (Routes v2)</span>
+                  {routeWaypoints.length < 2 && (
+                    <span className="text-amber-600 font-medium">— Chọn thêm điểm nữa hoặc bật "Bắt đầu từ vị trí của tôi"</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRouteWaypoints([])}
+                  className="text-xs font-semibold text-red-600 hover:underline flex items-center gap-1 bg-transparent border-none cursor-pointer"
+                >
+                  <FiX size={13} /> Xóa lộ trình
+                </button>
+              </div>
+            )}
+            <RouteMap
+              waypoints={routeWaypoints}
+              directionsTarget={directionsTarget}
+              directionsTrigger={directionsTrigger}
+              onClearDirections={() => setDirectionsTarget(null)}
+              title="Tối ưu Lộ trình Điểm đến Đã chọn (AWS Location Routes v2)"
+            />
+          </div>
+        )}
 
         {/* PLACE LIST */}
         {loading ? (
@@ -124,9 +212,41 @@ export default function ExplorePage() {
                   {place.description}
                 </p>
                 
-                <div className="flex items-center gap-4 text-xs font-semibold text-slate-400 border-t border-indigo-50 pt-3">
-                  <span className="flex items-center gap-1.5"><FiStar size={14} className="text-amber-400"/> {place.avg_rating}/5</span>
-                  <span className="flex items-center gap-1.5"><FiEye size={14} /> {place.view_count}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-400 border-t border-indigo-50 pt-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1"><FiStar size={14} className="text-amber-400"/> {place.avg_rating}/5</span>
+                    <span className="flex items-center gap-1"><FiEye size={14} /> {place.view_count}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleStartDirections(place);
+                      }}
+                      className="px-2 py-1 rounded-lg text-[11px] font-bold bg-sky-50 text-sky-700 hover:bg-sky-100 border-none cursor-pointer transition-colors"
+                    >
+                      🧭 Chỉ đường
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleRouteWaypoint(place);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border-none cursor-pointer transition-colors ${
+                        routeWaypoints.some((w) => String(w.id) === String(place.id))
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
+                      }`}
+                    >
+                      {routeWaypoints.some((w) => String(w.id) === String(place.id))
+                        ? <><FiCheck size={12} /> Đã chọn</>
+                        : <><FiPlus size={12} /> Lộ trình</>}
+                    </button>
+                  </div>
                 </div>
               </Link>
             ))}

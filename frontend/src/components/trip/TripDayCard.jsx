@@ -10,7 +10,8 @@ export function TripDayCard({
   onUpdateDayNote,
   onDeleteDay,
   onEditActivity,
-  onDeleteActivity
+  onDeleteActivity,
+  onDirections
 }) {
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteText, setNoteText] = useState(day.note || '');
@@ -138,6 +139,7 @@ export function TripDayCard({
               isOwner={isOwner}
               onEdit={onEditActivity}
               onDelete={(activityId) => onDeleteActivity(day.id, activityId)}
+              onDirections={onDirections}
             />
           ))
         )}

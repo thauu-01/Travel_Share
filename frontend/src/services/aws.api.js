@@ -17,6 +17,12 @@ export const awsAPI = {
   getRagGuides: () =>
     API.get('/ai/rag-guides'),
 
+  calculateRouteMatrix: (waypoints, travelMode = 'Car') =>
+    API.post('/ai/route-matrix', { waypoints, travelMode }),
+
+  calculateRoutes: ({ origin, destination, waypoints = [], travelMode = 'Car' }) =>
+    API.post('/ai/routes', { origin, destination, waypoints, travelMode }),
+
   /**
    * Upload directly from browser to S3 Presigned URL (or local mock PUT endpoint).
    * Uses a bare axios call without Authorization header so real S3 Presigned URL signatures stay valid.
