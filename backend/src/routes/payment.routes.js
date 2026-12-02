@@ -12,6 +12,8 @@ router.get('/admin/transactions', authenticate, requireAdmin, adminController.ge
 router.post('/vnpay-create', authenticate, validateCreatePayment, paymentController.createPaymentUrl);
 router.get('/vnpay-return', paymentController.vnpayReturn);
 router.get('/vnpay-ipn', paymentController.vnpayIpn);
+router.post('/vnpay-ipn', paymentController.vnpayIpn);
+router.get('/status/:txn_ref', authenticate, paymentController.getStatus);
 router.get('/history', authenticate, paymentController.getHistory);
 
 export default router;

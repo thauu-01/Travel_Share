@@ -5,6 +5,8 @@ import paymentRepository from '../repositories/payment.repository.js';
 import userRepository from '../repositories/user.repository.js';
 import appEventEmitter from '../events/eventEmitter.js';
 import eventTypes from '../events/eventTypes.js';
+import { enqueuePaymentEvent } from '../aws/sqs.service.js';
+import { sendInvoiceEmail } from '../aws/ses.service.js';
 import ApiError from '../utils/apiError.js';
 
 class PaymentService {
@@ -17,7 +19,6 @@ class PaymentService {
     const txn_ref = `TS${Date.now()}${userId}`;
     const createDate = getVNPayDateFormat();
 
-    // Lưu đơn hàng trạng thái pending
     await paymentRepository.create({
       user_id: userId,
       txn_ref,
@@ -50,42 +51,154 @@ class PaymentService {
     return { paymentUrl, txn_ref };
   }
 
-  async verifyVnpayCallback(vnp_Params) {
-    const secureHash = vnp_Params['vnp_SecureHash'];
-    delete vnp_Params['vnp_SecureHash'];
-    delete vnp_Params['vnp_SecureHashType'];
+  /**
+   * Idempotent settlement worker: atomically marks pending -> success, grants AI credits,
+   * emits notification event, and dispatches e-invoice via Amazon SES (or local mock).
+   */
+  async processPaymentSettlement({ txnRef, responseCode = '00', bankCode = null, transactionNo = null }) {
+    const settledPayment = await paymentRepository.markAsSuccessIfPending(txnRef, {
+      vnp_response_code: responseCode,
+      bank_code: bankCode,
+      vnp_transaction_no: transactionNo
+    });
 
-    const sortedParams = sortObject(vnp_Params);
-    const signed = computeHmacFromSorted(sortedParams, vnpayConfig.hashSecret);
+    if (!settledPayment) {
+      return { settled: false, alreadyProcessed: true, payment: null };
+    }
 
-    const isSignatureValid = secureHash === signed;
-    const isSuccess = isSignatureValid && vnp_Params['vnp_ResponseCode'] === '00';
-    const txn_ref = vnp_Params['vnp_TxnRef'];
+    const targetUserId = settledPayment.user_id?._id || settledPayment.user_id;
 
-    const payment = await paymentRepository.findByTxnRef(txn_ref);
+    // Grant AI credits & VIP status
+    await userRepository.addAiCredits(targetUserId, settledPayment.credits_purchased);
 
-    if (payment && payment.status === 'pending' && isSuccess) {
-      payment.status = 'success';
-      payment.bank_code = vnp_Params['vnp_BankCode'] || null;
-      payment.vnp_transaction_no = vnp_Params['vnp_TransactionNo'] || null;
-      await payment.save();
+    // Emit internal real-time notification event
+    appEventEmitter.emit(eventTypes.PAYMENT_SUCCESS, {
+      userId: targetUserId,
+      credits: settledPayment.credits_purchased,
+      orderInfo: settledPayment.order_info
+    });
 
-      // Cộng lượt dùng AI VIP cho user
-      await userRepository.addAiCredits(payment.user_id, payment.credits_purchased);
-
-      // Kích hoạt sự kiện thanh toán thành công
-      appEventEmitter.emit(eventTypes.PAYMENT_SUCCESS, {
-        userId: payment.user_id,
-        credits: payment.credits_purchased,
-        orderInfo: payment.order_info
-      });
+    // Send e-invoice via Amazon SES (never block credit settlement if email lookup/dispatch fails)
+    let emailResult = null;
+    try {
+      const user =
+        settledPayment.user_id?.email
+          ? settledPayment.user_id
+          : await userRepository.findByIdWithoutPassword(targetUserId);
+      if (user?.email) {
+        emailResult = await sendInvoiceEmail(user.email, {
+          txnRef: settledPayment.txn_ref,
+          credits: settledPayment.credits_purchased,
+          amount: settledPayment.amount,
+          orderInfo: settledPayment.order_info,
+          paidAt: new Date()
+        });
+      }
+    } catch (emailErr) {
+      console.warn('[SES] Failed to send invoice email:', emailErr.message);
     }
 
     return {
-      isValid: isSignatureValid,
-      isSuccess,
-      payment
+      settled: true,
+      alreadyProcessed: false,
+      payment: settledPayment,
+      emailResult
     };
+  }
+
+  async verifyVnpayCallback(rawParams = {}) {
+    const params = { ...rawParams };
+    const secureHash = params['vnp_SecureHash'];
+    delete params['vnp_SecureHash'];
+    delete params['vnp_SecureHashType'];
+
+    const sortedParams = sortObject(params);
+    const signed = computeHmacFromSorted(sortedParams, vnpayConfig.hashSecret);
+
+    const isSignatureValid = Boolean(secureHash) && secureHash === signed;
+    const responseCode = params['vnp_ResponseCode'];
+    const txn_ref = params['vnp_TxnRef'];
+
+    if (!isSignatureValid) {
+      return {
+        isValid: false,
+        isSuccess: false,
+        queued: false,
+        payment: null
+      };
+    }
+
+    const payment = txn_ref ? await paymentRepository.findByTxnRef(txn_ref) : null;
+
+    if (!payment) {
+      return {
+        isValid: false,
+        isSuccess: false,
+        queued: false,
+        payment: null
+      };
+    }
+
+    // Validate paid amount if provided by VNPay
+    if (params['vnp_Amount'] !== undefined) {
+      const paidAmountVnd = Number(params['vnp_Amount']) / 100;
+      if (paidAmountVnd !== Number(payment.amount)) {
+        return {
+          isValid: false,
+          isSuccess: false,
+          queued: false,
+          payment
+        };
+      }
+    }
+
+    const isSuccess = responseCode === '00';
+    if (!isSuccess) {
+      if (payment.status === 'pending') {
+        await paymentRepository.markAsFailedIfPending(txn_ref, responseCode || null);
+      }
+      return {
+        isValid: true,
+        isSuccess: false,
+        queued: false,
+        payment
+      };
+    }
+
+    // Decouple settlement via SQS FIFO (with immediate in-process execution in local mock mode)
+    const sqsResult = await enqueuePaymentEvent(
+      {
+        txnRef: txn_ref,
+        amount: payment.amount,
+        userId: payment.user_id,
+        credits: payment.credits_purchased,
+        orderInfo: payment.order_info,
+        responseCode: responseCode || '00',
+        bankCode: params['vnp_BankCode'] || null,
+        transactionNo: params['vnp_TransactionNo'] || null
+      },
+      (evt) => this.processPaymentSettlement(evt)
+    );
+
+    return {
+      isValid: true,
+      isSuccess: true,
+      queued: !sqsResult.processedLocally,
+      isMockSqs: Boolean(sqsResult.mock),
+      payment: sqsResult.workerResult?.payment || payment
+    };
+  }
+
+  async getPaymentStatus(txnRef, userId, userRole) {
+    const payment = await paymentRepository.findByTxnRef(txnRef);
+    if (!payment) {
+      throw ApiError.notFound('Không tìm thấy giao dịch');
+    }
+    const ownerId = payment.user_id?._id || payment.user_id;
+    if (String(ownerId) !== String(userId) && userRole !== 'admin') {
+      throw ApiError.forbidden('Bạn không có quyền xem giao dịch này');
+    }
+    return payment;
   }
 
   async getUserPayments(userId) {

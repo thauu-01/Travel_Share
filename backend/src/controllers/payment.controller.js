@@ -25,11 +25,25 @@ class PaymentController {
 
   async vnpayIpn(req, res, next) {
     try {
-      const result = await paymentService.verifyVnpayCallback(req.query);
+      const rawParams = Object.keys(req.query || {}).length > 0 ? req.query : req.body;
+      const result = await paymentService.verifyVnpayCallback(rawParams);
       if (result.isValid) {
         return res.status(200).json({ RspCode: '00', Message: 'Confirm Success' });
       }
       return res.status(200).json({ RspCode: '97', Message: 'Invalid Checksum' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async getStatus(req, res, next) {
+    try {
+      const payment = await paymentService.getPaymentStatus(
+        req.params.txn_ref,
+        req.user.id,
+        req.user.role
+      );
+      return ApiResponse.success(res, payment);
     } catch (err) {
       next(err);
     }
