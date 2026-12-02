@@ -27,7 +27,10 @@ export const awsConfig = {
   bedrockModelId: process.env.BEDROCK_MODEL_ID || 'global.anthropic.claude-haiku-5-5',
   bedrockJsonModelId: process.env.BEDROCK_JSON_MODEL_ID || 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
   bedrockKnowledgeBaseId: process.env.BEDROCK_KNOWLEDGE_BASE_ID || '',
-  bedrockRagModelArn: process.env.BEDROCK_RAG_MODEL_ARN || ''
+  bedrockRagModelArn: process.env.BEDROCK_RAG_MODEL_ARN || '',
+  sqsVnpayQueueUrl: process.env.SQS_VNPAY_QUEUE_URL || '',
+  sesDomain: process.env.SES_DOMAIN || '',
+  sesFromEmail: process.env.SES_FROM_EMAIL || ''
 };
 
 export default {
