@@ -492,6 +492,15 @@ Resources:
                 Resource:
                   - !GetAtt RAGKnowledgeBucket.Arn
                   - !Sub '${RAGKnowledgeBucket.Arn}/*'
+        - PolicyName: LocationRoutesV2Access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - geo-routes:CalculateRouteMatrix
+                  - geo-routes:CalculateRoutes
+                Resource: '*'
 
   # =========================================================================
   # 6. LOAD BALANCING (ALB + Target Group)
