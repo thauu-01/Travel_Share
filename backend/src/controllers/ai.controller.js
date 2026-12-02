@@ -1,5 +1,6 @@
 import tripService from '../services/trip.service.js';
 import { retrieveAndGenerate, listRagGuides } from '../aws/bedrock.rag.service.js';
+import { calculateRouteMatrix, calculateRoutes, optimizeWaypointOrder } from '../aws/location.service.js';
 import ApiResponse from '../utils/apiResponse.js';
 import ApiError from '../utils/apiError.js';
 
@@ -47,8 +48,49 @@ export const ragGuides = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/ai/route-matrix
+ * Computes N x N travel distance/duration matrix and optimized Nearest-Neighbor order via Amazon Location Routes v2.
+ */
+export const routeMatrix = async (req, res, next) => {
+  try {
+    const { waypoints, travelMode = 'Car' } = req.body || {};
+    const matrixResult = await calculateRouteMatrix(waypoints, travelMode);
+    const optimization = optimizeWaypointOrder(matrixResult.waypoints, matrixResult.routeMatrix);
+
+    return ApiResponse.success(
+      res,
+      {
+        travelMode: matrixResult.travelMode,
+        isMock: matrixResult.isMock,
+        routeMatrix: matrixResult.routeMatrix,
+        ...optimization
+      },
+      'Tính toán ma trận lộ trình hoàn tất'
+    );
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * POST /api/ai/routes
+ * Computes realistic road route geometry and turn-by-turn steps via Amazon Location Routes v2.
+ */
+export const calculateTripRoutes = async (req, res, next) => {
+  try {
+    const { origin, destination, waypoints = [], travelMode = 'Car' } = req.body || {};
+    const routeData = await calculateRoutes({ origin, destination, waypoints, travelMode });
+    return ApiResponse.success(res, routeData, 'Tính đường đi hoàn tất');
+  } catch (err) {
+    next(err);
+  }
+};
+
 export default {
   visualTripPlanner,
   ragSearch,
-  ragGuides
+  ragGuides,
+  routeMatrix,
+  calculateTripRoutes
 };

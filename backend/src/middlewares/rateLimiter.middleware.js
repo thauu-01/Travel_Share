@@ -50,9 +50,22 @@ export const createContentLimiter = rateLimit({
   }
 });
 
+export const routeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  skip: skipInTest,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Bạn yêu cầu tính đường đi quá nhanh. Vui lòng chờ 1 phút rồi thử lại.'
+  }
+});
+
 export default {
   globalLimiter,
   authLimiter,
   chatLimiter,
-  createContentLimiter
+  createContentLimiter,
+  routeLimiter
 };
