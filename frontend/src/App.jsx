@@ -165,12 +165,55 @@ function AppContent() {
 
       <Toaster
         position="top-right"
+        gutter={10}
+        containerStyle={{
+          top: hideNavbar ? 20 : 76,
+          right: 20,
+          zIndex: 99999
+        }}
         toastOptions={{
+          duration: 3200,
           style: {
-            background: '#ffffff',
+            background: 'rgba(255, 255, 255, 0.96)',
+            backdropFilter: 'blur(12px)',
             color: '#0f172a',
-            border: '1px solid #e0e7ff',
-            boxShadow: '0 4px 24px rgba(59, 130, 246, 0.15)'
+            borderRadius: '16px',
+            padding: '12px 16px',
+            fontSize: '14px',
+            fontWeight: 600,
+            border: '1px solid #e2e8f0',
+            boxShadow: '0 12px 32px -4px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(59, 130, 246, 0.08)',
+            maxWidth: '380px'
+          },
+          success: {
+            iconTheme: {
+              primary: '#10b981',
+              secondary: '#ecfdf5'
+            },
+            style: {
+              background: 'linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%)',
+              border: '1px solid #bbf7d0',
+              color: '#065f46'
+            }
+          },
+          error: {
+            duration: 4200,
+            iconTheme: {
+              primary: '#ef4444',
+              secondary: '#fef2f2'
+            },
+            style: {
+              background: 'linear-gradient(135deg, #ffffff 0%, #fef2f2 100%)',
+              border: '1px solid #fecaca',
+              color: '#991b1b'
+            }
+          },
+          loading: {
+            style: {
+              background: 'linear-gradient(135deg, #ffffff 0%, #eff6ff 100%)',
+              border: '1px solid #bfdbfe',
+              color: '#1e3a8a'
+            }
           }
         }}
       />
