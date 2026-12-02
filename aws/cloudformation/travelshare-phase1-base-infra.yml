@@ -501,6 +501,21 @@ Resources:
                   - geo-routes:CalculateRouteMatrix
                   - geo-routes:CalculateRoutes
                 Resource: '*'
+        - PolicyName: SQSAndSESAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:GetQueueUrl
+                Resource: !GetAtt VNPayPaymentQueue.Arn
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                  - ses:SendRawEmail
+                Resource: '*'
 
   # =========================================================================
   # 6. LOAD BALANCING (ALB + Target Group)
@@ -602,6 +617,8 @@ Resources:
               Value: !Ref MediaBucket
             - Name: S3_RAG_BUCKET
               Value: !Ref RAGKnowledgeBucket
+            - Name: SQS_VNPAY_QUEUE_URL
+              Value: !Ref VNPayPaymentQueue
           Secrets:
             - Name: MONGODB_URI
               ValueFrom: !Sub '${AppSecret}:MONGODB_URI::'
@@ -740,6 +757,51 @@ Resources:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}'
 
+  # =========================================================================
+  # 8. ASYNC PAYMENT QUEUE (SQS FIFO + DLQ + CLOUDWATCH ALARM)
+  # =========================================================================
+  VNPayDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-vnpay-dlq-${Environment}.fifo'
+      FifoQueue: true
+      ContentBasedDeduplication: true
+      MessageRetentionPeriod: 1209600
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  VNPayPaymentQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-vnpay-payments-${Environment}.fifo'
+      FifoQueue: true
+      ContentBasedDeduplication: true
+      VisibilityTimeout: 60
+      MessageRetentionPeriod: 345600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt VNPayDeadLetterQueue.Arn
+        maxReceiveCount: 3
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  SQSDLQNotEmptyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-vnpay-dlq-not-empty-${Environment}'
+      AlarmDescription: Alert when failed VNPay SQS messages enter the Dead Letter Queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt VNPayDeadLetterQueue.QueueName
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+
 Outputs:
   VpcId:
     Description: VPC ID
@@ -800,3 +862,15 @@ Outputs:
     Value: !GetAtt ECSService.Name
     Export:
       Name: !Sub '${ProjectName}-ECSService-${Environment}'
+
+  VNPayQueueUrl:
+    Description: SQS FIFO Queue URL for VNPay async payment events
+    Value: !Ref VNPayPaymentQueue
+    Export:
+      Name: !Sub '${ProjectName}-VNPayQueueUrl-${Environment}'
+
+  VNPayDLQArn:
+    Description: SQS FIFO Dead Letter Queue ARN for failed payment events
+    Value: !GetAtt VNPayDeadLetterQueue.Arn
+    Export:
+      Name: !Sub '${ProjectName}-VNPayDLQArn-${Environment}'

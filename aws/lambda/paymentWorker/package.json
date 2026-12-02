@@ -1,0 +1,11 @@
+{
+  "name": "travelshare-payment-worker",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "AWS Lambda SQS FIFO worker for asynchronous VNPay payment settlement and SES invoice emails",
+  "dependencies": {
+    "@aws-sdk/client-ses": "^3.700.0",
+    "mongoose": "^8.9.5"
+  }
+}
