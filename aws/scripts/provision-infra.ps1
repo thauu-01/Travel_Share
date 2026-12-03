@@ -2,7 +2,10 @@
 param (
     [string]$StackName = "travelshare-infra-production",
     [string]$Region = "ap-southeast-1",
-    [string]$Environment = "production"
+    [string]$Environment = "production",
+    [string]$CustomDomainName = "",
+    [string]$CloudFrontAcmCertificateArn = "",
+    [string]$Route53HostedZoneId = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,10 +28,19 @@ Write-Host "--> Validating CloudFormation template..." -ForegroundColor Green
 aws cloudformation validate-template --template-body "file://$TemplateFile" --region $Region
 
 Write-Host "--> Deploying CloudFormation stack (this may take 5-10 minutes)..." -ForegroundColor Green
+$ParamOverrides = @("Environment=$Environment")
+if ($CustomDomainName) {
+    $ParamOverrides += "CustomDomainName=$CustomDomainName"
+    $ParamOverrides += "SesDomain=$CustomDomainName"
+    $ParamOverrides += "AppUrl=https://$CustomDomainName"
+}
+if ($CloudFrontAcmCertificateArn) { $ParamOverrides += "CloudFrontAcmCertificateArn=$CloudFrontAcmCertificateArn" }
+if ($Route53HostedZoneId) { $ParamOverrides += "Route53HostedZoneId=$Route53HostedZoneId" }
+
 aws cloudformation deploy `
     --template-file "$TemplateFile" `
     --stack-name "$StackName" `
-    --parameter-overrides Environment=$Environment `
+    --parameter-overrides @ParamOverrides `
     --capabilities CAPABILITY_NAMED_IAM `
     --region "$Region"
 

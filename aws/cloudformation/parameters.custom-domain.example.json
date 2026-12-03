@@ -1,0 +1,34 @@
+[
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "production"
+  },
+  {
+    "ParameterKey": "ProjectName",
+    "ParameterValue": "travelshare"
+  },
+  {
+    "ParameterKey": "CustomDomainName",
+    "ParameterValue": "travelshare.vn"
+  },
+  {
+    "ParameterKey": "EnableWwwAlias",
+    "ParameterValue": "true"
+  },
+  {
+    "ParameterKey": "CloudFrontAcmCertificateArn",
+    "ParameterValue": "arn:aws:acm:us-east-1:123456789012:certificate/replace-with-cert-id"
+  },
+  {
+    "ParameterKey": "Route53HostedZoneId",
+    "ParameterValue": "Z0123456789ABCDEFGHIJ"
+  },
+  {
+    "ParameterKey": "SesDomain",
+    "ParameterValue": "travelshare.vn"
+  },
+  {
+    "ParameterKey": "AppUrl",
+    "ParameterValue": "https://travelshare.vn"
+  }
+]

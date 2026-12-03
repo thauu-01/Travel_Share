@@ -63,6 +63,65 @@ Parameters:
     Default: 1
     Description: Number of backend ECS Fargate container instances.
 
+  CustomDomainName:
+    Type: String
+    Default: ''
+    Description: Optional custom domain (e.g. travelshare.vn) served by CloudFront + Route 53.
+
+  EnableWwwAlias:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Also attach www.<CustomDomainName> to CloudFront and Route 53 when CustomDomainName is provided.
+
+  CloudFrontAcmCertificateArn:
+    Type: String
+    Default: ''
+    Description: Optional ACM SSL Certificate ARN in us-east-1 required when CustomDomainName is set.
+
+  Route53HostedZoneId:
+    Type: String
+    Default: ''
+    Description: Optional Route 53 Hosted Zone ID for automatic ALIAS (A/AAAA) and SES SPF/DMARC DNS records.
+
+  SesDomain:
+    Type: String
+    Default: ''
+    Description: Optional verified Amazon SES domain (defaults to CustomDomainName when custom domain is set).
+
+  AppUrl:
+    Type: String
+    Default: ''
+    Description: Optional canonical public URL (e.g. https://travelshare.vn). Defaults to https://<CustomDomainName> or CloudFront URL.
+
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional Admin email subscribed to SNS for CloudWatch Alarms (DLQ > 0, Moderation > 5, Bedrock latency).
+
+  LambdaCodeBucket:
+    Type: String
+    Default: ''
+    Description: Optional S3 bucket containing packaged Lambda ZIP artifacts (imageProcessor.zip & paymentWorker.zip).
+
+Conditions:
+  HasCustomDomain: !And
+    - !Not [!Equals [!Ref CustomDomainName, '']]
+    - !Not [!Equals [!Ref CloudFrontAcmCertificateArn, '']]
+  HasCustomDomainAndWww: !And
+    - !Condition HasCustomDomain
+    - !Equals [!Ref EnableWwwAlias, 'true']
+  HasHostedZone: !And
+    - !Condition HasCustomDomain
+    - !Not [!Equals [!Ref Route53HostedZoneId, '']]
+  HasHostedZoneAndWww: !And
+    - !Condition HasHostedZone
+    - !Equals [!Ref EnableWwwAlias, 'true']
+  HasSesDomain: !Not [!Equals [!Ref SesDomain, '']]
+  HasAppUrl: !Not [!Equals [!Ref AppUrl, '']]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+  HasLambdaCodeBucket: !Not [!Equals [!Ref LambdaCodeBucket, '']]
+
 Resources:
   # =========================================================================
   # 1. NETWORKING (VPC, Subnets, Gateways, Route Tables)
@@ -345,6 +404,7 @@ Resources:
 
   MediaBucket:
     Type: AWS::S3::Bucket
+    DependsOn: ImageProcessorInvokePermission
     Properties:
       BucketName: !Sub '${ProjectName}-media-vault-${AWS::AccountId}-${AWS::Region}'
       PublicAccessBlockConfiguration:
@@ -356,6 +416,15 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: uploads/
+            Function: !GetAtt ImageProcessorFunction.Arn
       CorsConfiguration:
         CorsRules:
           - AllowedHeaders: ['*']
@@ -524,6 +593,14 @@ Resources:
                 Action:
                   - translate:TranslateText
                 Resource: '*'
+        - PolicyName: CloudWatchMetricsAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricData
+                Resource: '*'
 
   # =========================================================================
   # 6. LOAD BALANCING (ALB + Target Group)
@@ -627,6 +704,18 @@ Resources:
               Value: !Ref RAGKnowledgeBucket
             - Name: SQS_VNPAY_QUEUE_URL
               Value: !Ref VNPayPaymentQueue
+            - Name: CLOUDFRONT_DOMAIN
+              Value: !If [HasCustomDomain, !Ref CustomDomainName, !GetAtt CloudFrontDistribution.DomainName]
+            - Name: APP_URL
+              Value: !If
+                - HasAppUrl
+                - !Ref AppUrl
+                - !If [HasCustomDomain, !Sub 'https://${CustomDomainName}', !Sub 'https://${CloudFrontDistribution.DomainName}']
+            - Name: SES_DOMAIN
+              Value: !If
+                - HasSesDomain
+                - !Ref SesDomain
+                - !If [HasCustomDomain, !Ref CustomDomainName, '']
           Secrets:
             - Name: MONGODB_URI
               ValueFrom: !Sub '${AppSecret}:MONGODB_URI::'
@@ -693,9 +782,30 @@ Resources:
         Comment: TravelShare Unified CDN Distribution (Frontend SPA + Backend ALB API)
         DefaultRootObject: index.html
         HttpVersion: http2and3
+        Aliases:
+          !If
+            - HasCustomDomainAndWww
+            - - !Ref CustomDomainName
+              - !Sub 'www.${CustomDomainName}'
+            - !If
+                - HasCustomDomain
+                - - !Ref CustomDomainName
+                - !Ref 'AWS::NoValue'
+        ViewerCertificate:
+          !If
+            - HasCustomDomain
+            - AcmCertificateArn: !Ref CloudFrontAcmCertificateArn
+              SslSupportMethod: sni-only
+              MinimumProtocolVersion: TLSv1.2_2021
+            - CloudFrontDefaultCertificate: true
         Origins:
           - Id: S3FrontendOrigin
             DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt CloudFrontOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+          - Id: S3MediaOrigin
+            DomainName: !GetAtt MediaBucket.RegionalDomainName
             OriginAccessControlId: !GetAtt CloudFrontOAC.Id
             S3OriginConfig:
               OriginAccessIdentity: ''
@@ -718,6 +828,35 @@ Resources:
             Cookies:
               Forward: none
         CacheBehaviors:
+          - PathPattern: '/uploads/*'
+            TargetOriginId: S3MediaOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachedMethods: [GET, HEAD, OPTIONS]
+            Compress: true
+            # Managed Cache Policy: CachingOptimized (658327ea-f89d-4fab-a63d-7e88639e58f6)
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          - PathPattern: '/processed/*'
+            TargetOriginId: S3MediaOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachedMethods: [GET, HEAD, OPTIONS]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          - PathPattern: '/avatars/*'
+            TargetOriginId: S3MediaOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachedMethods: [GET, HEAD, OPTIONS]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          - PathPattern: '/places/*'
+            TargetOriginId: S3MediaOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachedMethods: [GET, HEAD, OPTIONS]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           - PathPattern: '/api/*'
             TargetOriginId: ALBBackendOrigin
             ViewerProtocolPolicy: redirect-to-https
@@ -765,6 +904,23 @@ Resources:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}'
 
+  MediaBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MediaBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOACReadMediaVault
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${MediaBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}'
+
   # =========================================================================
   # 8. ASYNC PAYMENT QUEUE (SQS FIFO + DLQ + CLOUDWATCH ALARM)
   # =========================================================================
@@ -794,6 +950,22 @@ Resources:
         - Key: Project
           Value: !Ref ProjectName
 
+  AdminAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${ProjectName}-admin-alerts-${Environment}'
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  AdminAlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AdminAlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
   SQSDLQNotEmptyAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -809,6 +981,274 @@ Resources:
       EvaluationPeriods: 1
       Threshold: 0
       ComparisonOperator: GreaterThanThreshold
+      AlarmActions:
+        - !Ref AdminAlertTopic
+
+  ModerationFlaggedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-moderation-flagged-high-${Environment}'
+      AlarmDescription: Alert when Rekognition flags more than 5 images in 5 minutes
+      Namespace: TravelShare/Media
+      MetricName: ModerationFlaggedCount
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AdminAlertTopic
+
+  BedrockHighLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-bedrock-high-latency-${Environment}'
+      AlarmDescription: Alert when average Bedrock latency exceeds 5000ms over 5 minutes
+      Namespace: TravelShare/AI
+      MetricName: BedrockInvokeLatencyMs
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AdminAlertTopic
+
+  # =========================================================================
+  # 9. ROUTE 53 CUSTOM DOMAIN & SES DNS RECORDS (CONDITIONAL)
+  # =========================================================================
+  Route53ApexRecords:
+    Type: AWS::Route53::RecordSetGroup
+    Condition: HasHostedZone
+    Properties:
+      HostedZoneId: !Ref Route53HostedZoneId
+      Comment: TravelShare apex CloudFront ALIAS and Amazon SES SPF/DMARC records
+      RecordSets:
+        - Name: !Ref CustomDomainName
+          Type: A
+          AliasTarget:
+            HostedZoneId: Z2FDTNDATAQYW2
+            DNSName: !GetAtt CloudFrontDistribution.DomainName
+            EvaluateTargetHealth: false
+        - Name: !Ref CustomDomainName
+          Type: AAAA
+          AliasTarget:
+            HostedZoneId: Z2FDTNDATAQYW2
+            DNSName: !GetAtt CloudFrontDistribution.DomainName
+            EvaluateTargetHealth: false
+        - Name: !Ref CustomDomainName
+          Type: TXT
+          TTL: 300
+          ResourceRecords:
+            - '"v=spf1 include:amazonses.com ~all"'
+        - Name: !Sub '_dmarc.${CustomDomainName}'
+          Type: TXT
+          TTL: 300
+          ResourceRecords:
+            - '"v=DMARC1; p=quarantine; adkim=r; aspf=r"'
+
+  Route53WwwRecords:
+    Type: AWS::Route53::RecordSetGroup
+    Condition: HasHostedZoneAndWww
+    Properties:
+      HostedZoneId: !Ref Route53HostedZoneId
+      Comment: TravelShare www subdomain CloudFront ALIAS records
+      RecordSets:
+        - Name: !Sub 'www.${CustomDomainName}'
+          Type: A
+          AliasTarget:
+            HostedZoneId: Z2FDTNDATAQYW2
+            DNSName: !GetAtt CloudFrontDistribution.DomainName
+            EvaluateTargetHealth: false
+        - Name: !Sub 'www.${CustomDomainName}'
+          Type: AAAA
+          AliasTarget:
+            HostedZoneId: Z2FDTNDATAQYW2
+            DNSName: !GetAtt CloudFrontDistribution.DomainName
+            EvaluateTargetHealth: false
+
+  # =========================================================================
+  # 10. EVENT-DRIVEN LAMBDA FUNCTIONS & API GATEWAY IPN -> SQS FIFO
+  # =========================================================================
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-lambda-exec-role-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: TravelShareLambdaPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub 'arn:aws:s3:::${ProjectName}-media-vault-${AWS::AccountId}-${AWS::Region}/*'
+              - Effect: Allow
+                Action:
+                  - rekognition:DetectLabels
+                  - rekognition:DetectModerationLabels
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt VNPayPaymentQueue.Arn
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                  - ses:SendRawEmail
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricData
+                Resource: '*'
+
+  ImageProcessorFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-image-processor-${Environment}'
+      Runtime: nodejs20.x
+      Handler: !If [HasLambdaCodeBucket, handler.handler, index.handler]
+      Role: !GetAtt LambdaExecutionRole.Arn
+      MemorySize: 1024
+      Timeout: 30
+      Code:
+        !If
+          - HasLambdaCodeBucket
+          - S3Bucket: !Ref LambdaCodeBucket
+            S3Key: lambda/imageProcessor.zip
+          - ZipFile: |
+              export const handler = async (event) => {
+                console.log('Bootstrap placeholder - deploy aws/lambda/imageProcessor.zip via CI/CD', JSON.stringify(event));
+                return { statusCode: 200 };
+              };
+      Environment:
+        Variables:
+          NODE_ENV: production
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  ImageProcessorInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ImageProcessorFunction
+      Action: lambda:InvokeFunction
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:aws:s3:::${ProjectName}-media-vault-${AWS::AccountId}-${AWS::Region}'
+
+  PaymentWorkerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-payment-worker-${Environment}'
+      Runtime: nodejs20.x
+      Handler: !If [HasLambdaCodeBucket, handler.handler, index.handler]
+      Role: !GetAtt LambdaExecutionRole.Arn
+      MemorySize: 256
+      Timeout: 30
+      Code:
+        !If
+          - HasLambdaCodeBucket
+          - S3Bucket: !Ref LambdaCodeBucket
+            S3Key: lambda/paymentWorker.zip
+          - ZipFile: |
+              export const handler = async (event) => {
+                console.log('Bootstrap placeholder - deploy aws/lambda/paymentWorker.zip via CI/CD', JSON.stringify(event));
+                return { batchItemFailures: [] };
+              };
+      Environment:
+        Variables:
+          NODE_ENV: production
+          SES_DOMAIN: !If [HasSesDomain, !Ref SesDomain, !If [HasCustomDomain, !Ref CustomDomainName, '']]
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  PaymentWorkerSqsEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt VNPayPaymentQueue.Arn
+      FunctionName: !GetAtt PaymentWorkerFunction.Arn
+      BatchSize: 5
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+
+  VNPayApiGatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-apigw-sqs-role-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ApiGatewaySendToVNPaySqs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt VNPayPaymentQueue.Arn
+
+  VNPayHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub '${ProjectName}-vnpay-ipn-api-${Environment}'
+      ProtocolType: HTTP
+      Description: HTTP API receiving VNPay server-to-server IPN webhook and buffering directly into SQS FIFO
+
+  VNPayHttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref VNPayHttpApi
+      StageName: '$default'
+      AutoDeploy: true
+
+  VNPaySqsIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref VNPayHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationSubtype: SQS-SendMessage
+      PayloadFormatVersion: '1.0'
+      CredentialsArn: !GetAtt VNPayApiGatewayRole.Arn
+      RequestParameters:
+        QueueUrl: !Ref VNPayPaymentQueue
+        MessageBody: '{"source":"apigw-vnpay","method":"$context.httpMethod","requestId":"$context.requestId","rawQuery":"$request.querystring","rawBody":"$request.body"}'
+        MessageGroupId: vnpay-payments
+        MessageDeduplicationId: '$context.requestId'
+
+  VNPayIpnPostRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref VNPayHttpApi
+      RouteKey: 'POST /payment/vnpay-ipn'
+      Target: !Sub 'integrations/${VNPaySqsIntegration}'
+
+  VNPayIpnGetRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref VNPayHttpApi
+      RouteKey: 'GET /payment/vnpay-ipn'
+      Target: !Sub 'integrations/${VNPaySqsIntegration}'
 
 Outputs:
   VpcId:
@@ -882,3 +1322,36 @@ Outputs:
     Value: !GetAtt VNPayDeadLetterQueue.Arn
     Export:
       Name: !Sub '${ProjectName}-VNPayDLQArn-${Environment}'
+
+  PrimaryAppUrl:
+    Description: Primary HTTPS URL for TravelShare (Custom Domain or CloudFront default)
+    Value: !If
+      - HasAppUrl
+      - !Ref AppUrl
+      - !If [HasCustomDomain, !Sub 'https://${CustomDomainName}', !Sub 'https://${CloudFrontDistribution.DomainName}']
+    Export:
+      Name: !Sub '${ProjectName}-PrimaryAppUrl-${Environment}'
+
+  CustomDomainConfigured:
+    Description: Configured Custom Domain Name (or default notice)
+    Value: !If [HasCustomDomain, !Ref CustomDomainName, 'Not configured (using CloudFront default domain)']
+
+  VNPayIpnApiEndpoint:
+    Description: API Gateway HTTP API endpoint for direct VNPay IPN -> SQS FIFO ingestion
+    Value: !Sub 'https://${VNPayHttpApi}.execute-api.${AWS::Region}.amazonaws.com/payment/vnpay-ipn'
+    Export:
+      Name: !Sub '${ProjectName}-VNPayIpnApiEndpoint-${Environment}'
+
+  AdminAlertTopicArn:
+    Description: SNS Topic ARN for CloudWatch Alarm notifications
+    Value: !Ref AdminAlertTopic
+    Export:
+      Name: !Sub '${ProjectName}-AdminAlertTopicArn-${Environment}'
+
+  ImageProcessorFunctionName:
+    Description: Lambda function name for S3 image moderation & thumbnails
+    Value: !Ref ImageProcessorFunction
+
+  PaymentWorkerFunctionName:
+    Description: Lambda function name for SQS FIFO payment verification & settlement
+    Value: !Ref PaymentWorkerFunction

@@ -1,0 +1,96 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  TravelShare Module 6 - Amazon Route 53 Hosted Zone & ACM SSL Certificate (us-east-1).
+  CloudFront requires ACM certificates to be provisioned in us-east-1 regardless of where
+  ECS/S3/ALB resources are hosted.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: travelshare
+    Description: Base name for tagging resources.
+
+  Environment:
+    Type: String
+    Default: production
+    AllowedValues: [development, staging, production]
+    Description: Target deployment environment.
+
+  DomainName:
+    Type: String
+    Description: Root custom domain (e.g. travelshare.vn). Must not include protocol or trailing slash.
+
+  IncludeWwwSubdomain:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Include www.<DomainName> SAN on the certificate when wildcard SAN is disabled.
+
+  IncludeWildcardSan:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Include *.<DomainName> wildcard SAN (covers www, api, media subdomains).
+
+  ExistingHostedZoneId:
+    Type: String
+    Default: ''
+    Description: Optional existing Route 53 Hosted Zone ID. Leave blank to create a new Public Hosted Zone.
+
+Conditions:
+  CreateNewHostedZone: !Equals [!Ref ExistingHostedZoneId, '']
+  UseWildcardSan: !Equals [!Ref IncludeWildcardSan, 'true']
+  UseWwwSanOnly: !And [!Equals [!Ref IncludeWildcardSan, 'false'], !Equals [!Ref IncludeWwwSubdomain, 'true']]
+
+Resources:
+  PublicHostedZone:
+    Type: AWS::Route53::HostedZone
+    Condition: CreateNewHostedZone
+    Properties:
+      Name: !Ref DomainName
+      HostedZoneConfig:
+        Comment: !Sub 'TravelShare Public DNS Zone (${Environment})'
+      HostedZoneTags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  CloudFrontSslCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      SubjectAlternativeNames:
+        !If
+          - UseWildcardSan
+          - - !Sub '*.${DomainName}'
+          - !If
+              - UseWwwSanOnly
+              - - !Sub 'www.${DomainName}'
+              - !Ref 'AWS::NoValue'
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !If [CreateNewHostedZone, !Ref PublicHostedZone, !Ref ExistingHostedZoneId]
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  HostedZoneId:
+    Description: Route 53 Hosted Zone ID (pass as Route53HostedZoneId to main stack)
+    Value: !If [CreateNewHostedZone, !Ref PublicHostedZone, !Ref ExistingHostedZoneId]
+    Export:
+      Name: !Sub '${ProjectName}-Route53HostedZoneId-${Environment}'
+
+  NameServers:
+    Description: Route 53 Name Servers (configure these 4 NS records at your domain registrar)
+    Value: !If [CreateNewHostedZone, !Join [', ', !GetAtt PublicHostedZone.NameServers], 'Using pre-existing Hosted Zone']
+
+  CertificateArn:
+    Description: ACM SSL Certificate ARN in us-east-1 (pass as CloudFrontAcmCertificateArn to main stack)
+    Value: !Ref CloudFrontSslCertificate
+    Export:
+      Name: !Sub '${ProjectName}-CloudFrontAcmCertArn-${Environment}'
