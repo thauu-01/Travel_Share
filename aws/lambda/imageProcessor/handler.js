@@ -82,6 +82,21 @@ export async function processS3Record(record, deps = {}) {
 
   if (modResult.ModerationLabels?.length > 0) {
     const moderationLabels = modResult.ModerationLabels.map((l) => l.Name);
+    if (typeof deps.onMetric === 'function') {
+      await deps.onMetric({ namespace: 'TravelShare/Media', metricName: 'ModerationFlaggedCount', value: 1 });
+    } else if (deps.cloudwatchClient || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+      try {
+        const cwModule = await import('@aws-sdk/client-cloudwatch');
+        const cwClient = deps.cloudwatchClient || new cwModule.CloudWatchClient({ region });
+        await cwClient.send(new cwModule.PutMetricDataCommand({
+          Namespace: 'TravelShare/Media',
+          MetricData: [{ MetricName: 'ModerationFlaggedCount', Value: 1, Unit: 'Count' }]
+        }));
+      } catch (metricErr) {
+        console.warn('[imageProcessor] Moderation metric failed:', metricErr.message);
+      }
+    }
+
     if (deps.onModerationFlagged) {
       await deps.onModerationFlagged({ bucket, key, moderationLabels });
     } else if (process.env.MONGODB_URI) {

@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+
 let dbConnected = false;
 
 async function ensureDbConnection(mongoUri) {
@@ -12,6 +14,130 @@ async function ensureDbConnection(mongoUri) {
   await mongoose.connect(mongoUri);
   dbConnected = true;
   return mongoose;
+}
+
+function sortObject(obj) {
+  const sorted = {};
+  const keys = [];
+  for (const key in obj) {
+    if (Object.prototype.hasOwnProperty.call(obj, key)) {
+      keys.push(encodeURIComponent(key));
+    }
+  }
+  keys.sort();
+  for (const key of keys) {
+    const rawKey = decodeURIComponent(key);
+    sorted[key] = encodeURIComponent(obj[rawKey]).replace(/%20/g, '+');
+  }
+  return sorted;
+}
+
+export function verifyVnpaySignature(rawParams = {}, hashSecret = process.env.VNPAY_HASH_SECRET) {
+  const secret = String(hashSecret || '').trim();
+  const providedHash = String(rawParams?.vnp_SecureHash || '').trim().toLowerCase();
+  if (!secret || !providedHash) {
+    return false;
+  }
+
+  const vnpOnly = {};
+  for (const [k, v] of Object.entries(rawParams)) {
+    if (k.startsWith('vnp_') && k !== 'vnp_SecureHash' && k !== 'vnp_SecureHashType' && v !== undefined && v !== null) {
+      vnpOnly[k] = v;
+    }
+  }
+
+  const sorted = sortObject(vnpOnly);
+  const signData = Object.keys(sorted)
+    .map((k) => `${k}=${sorted[k]}`)
+    .join('&');
+
+  const expectedHash = crypto
+    .createHmac('sha512', secret)
+    .update(Buffer.from(signData, 'utf-8'))
+    .digest('hex')
+    .toLowerCase();
+
+  if (expectedHash.length !== providedHash.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(Buffer.from(expectedHash, 'utf8'), Buffer.from(providedHash, 'utf8'));
+}
+
+function parseQueryStringToObject(rawQuery = '') {
+  const cleaned = String(rawQuery || '').replace(/^\?/, '').trim();
+  if (!cleaned) return {};
+  const params = new URLSearchParams(cleaned);
+  const out = {};
+  for (const [k, v] of params.entries()) {
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Normalize SQS message bodies from:
+ * 1) API Gateway HTTP API -> SQS integration ({ source: 'apigw-vnpay', rawQuery, rawBody })
+ * 2) Raw VNPay parameter objects / query strings (vnp_TxnRef, vnp_SecureHash, ...)
+ * 3) Internal backend-enqueued JSON ({ txnRef, responseCode, ... })
+ */
+export function parseRawPaymentPayload(rawBody) {
+  let parsed = rawBody;
+  if (typeof rawBody === 'string') {
+    const trimmed = rawBody.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('{')) {
+      parsed = JSON.parse(trimmed);
+    } else if (trimmed.includes('vnp_TxnRef=')) {
+      parsed = parseQueryStringToObject(trimmed);
+    } else {
+      throw new Error('Unsupported SQS body format');
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return null;
+  }
+
+  // Handle API Gateway direct SQS wrapper
+  let fromApiGateway = false;
+  if (parsed.source === 'apigw-vnpay' || parsed.rawQuery !== undefined || parsed.rawBody !== undefined) {
+    fromApiGateway = true;
+    let extracted = {};
+    if (parsed.rawQuery) {
+      extracted = { ...extracted, ...parseQueryStringToObject(parsed.rawQuery) };
+    }
+    if (parsed.rawBody && typeof parsed.rawBody === 'string' && parsed.rawBody.trim()) {
+      const b = parsed.rawBody.trim();
+      if (b.startsWith('{')) {
+        extracted = { ...extracted, ...JSON.parse(b) };
+      } else if (b.includes('=')) {
+        extracted = { ...extracted, ...parseQueryStringToObject(b) };
+      }
+    } else if (parsed.rawBody && typeof parsed.rawBody === 'object') {
+      extracted = { ...extracted, ...parsed.rawBody };
+    }
+    parsed = extracted;
+  }
+
+  // Normalize VNPay raw fields -> unified internal shape while retaining rawParams for HMAC verification
+  if (parsed.vnp_TxnRef) {
+    return {
+      txnRef: parsed.vnp_TxnRef,
+      responseCode: parsed.vnp_ResponseCode || '00',
+      bankCode: parsed.vnp_BankCode || null,
+      transactionNo: parsed.vnp_TransactionNo || null,
+      paidAmountVnd: parsed.vnp_Amount !== undefined ? Number(parsed.vnp_Amount) / 100 : null,
+      hasSignature: Boolean(parsed.vnp_SecureHash),
+      fromApiGateway,
+      rawParams: parsed
+    };
+  }
+
+  return {
+    ...parsed,
+    hasSignature: Boolean(parsed.vnp_SecureHash),
+    fromApiGateway
+  };
 }
 
 export function buildInvoiceEmailHtml(invoiceData) {
@@ -121,13 +247,14 @@ async function dispatchSesEmail(toEmail, invoiceData, deps = {}) {
 }
 
 /**
- * Process a single SQS FIFO record representing a verified VNPay IPN event.
+ * Process a single SQS FIFO record representing a VNPay IPN event (either direct from API Gateway
+ * with raw HMAC-SHA512 signature or pre-validated internal payload).
  * Dependencies can be injected for local unit testing without live AWS/MongoDB.
  */
 export async function processSqsPaymentRecord(record, deps = {}) {
   let payload;
   try {
-    payload = typeof record?.body === 'string' ? JSON.parse(record.body) : record?.body;
+    payload = parseRawPaymentPayload(record?.body);
   } catch {
     return { status: 'IGNORED', reason: 'Invalid JSON body' };
   }
@@ -135,6 +262,16 @@ export async function processSqsPaymentRecord(record, deps = {}) {
   const { txnRef, responseCode = '00', bankCode = null, transactionNo = null } = payload || {};
   if (!txnRef) {
     return { status: 'IGNORED', reason: 'Missing txnRef' };
+  }
+
+  // Verify HMAC-SHA512 inside Lambda when payload comes raw from API Gateway -> SQS or includes vnp_SecureHash
+  const requireSig = Boolean(deps.requireSignature || process.env.REQUIRE_VNPAY_SIGNATURE === 'true' || payload.fromApiGateway || payload.hasSignature);
+  if (requireSig) {
+    const hashSecret = deps.vnpayHashSecret ?? process.env.VNPAY_HASH_SECRET;
+    const isSignatureValid = verifyVnpaySignature(payload.rawParams || payload, hashSecret);
+    if (!isSignatureValid) {
+      return { status: 'INVALID_SIGNATURE', txnRef };
+    }
   }
 
   if (responseCode !== '00') {
@@ -158,9 +295,14 @@ export async function processSqsPaymentRecord(record, deps = {}) {
     const paymentsCol = mongoose.connection.collection('payments');
     const usersCol = mongoose.connection.collection('users');
 
+    const pendingFilter = { txn_ref: txnRef, status: 'pending' };
+    if (payload.paidAmountVnd !== null && payload.paidAmountVnd !== undefined) {
+      pendingFilter.amount = payload.paidAmountVnd;
+    }
+
     const now = new Date();
     const result = await paymentsCol.findOneAndUpdate(
-      { txn_ref: txnRef, status: 'pending' },
+      pendingFilter,
       {
         $set: {
           status: 'success',
@@ -177,6 +319,9 @@ export async function processSqsPaymentRecord(record, deps = {}) {
     const updatedPayment = result?.value !== undefined ? result.value : result;
     if (!updatedPayment) {
       const existing = await paymentsCol.findOne({ txn_ref: txnRef });
+      if (existing && payload.paidAmountVnd != null && Number(existing.amount) !== Number(payload.paidAmountVnd)) {
+        return { status: 'AMOUNT_MISMATCH', txnRef };
+      }
       return {
         status: existing?.status === 'success' ? 'ALREADY_PROCESSED' : 'NOT_FOUND',
         txnRef
@@ -187,7 +332,7 @@ export async function processSqsPaymentRecord(record, deps = {}) {
     if (credits > 0 && updatedPayment.user_id) {
       await usersCol.updateOne(
         { _id: updatedPayment.user_id },
-        { $inc: { ai_credits: credits }, $set: { updatedAt: now } }
+        { $inc: { ai_credits: credits }, $set: { is_vip: true, updatedAt: now } }
       );
     }
 
@@ -198,6 +343,10 @@ export async function processSqsPaymentRecord(record, deps = {}) {
       payment: updatedPayment,
       userEmail: user?.email || payload.userEmail || null
     };
+  }
+
+  if (settlement?.status === 'AMOUNT_MISMATCH') {
+    return { status: 'AMOUNT_MISMATCH', txnRef };
   }
 
   if (settlement?.alreadyProcessed || !settlement?.settled) {
