@@ -125,12 +125,14 @@ describe('AWS Module 1: S3, Rekognition & Lambda ImageProcessor Unit Tests', () 
       send: async () => ({ ModerationLabels: [{ Name: 'Explicit Nudity' }] })
     };
     let flaggedCalled = false;
+    let publishedMetric = null;
     const result = await processS3Record(
       { s3: { bucket: { name: 'travelshare-media' }, object: { key: 'uploads/bad.jpg' } } },
       {
         commands: testCommands,
         rekogClient: mockRekog,
         s3Client: { send: async () => ({}) },
+        onMetric: async (m) => { publishedMetric = m; },
         onModerationFlagged: async () => { flaggedCalled = true; }
       }
     );
@@ -138,5 +140,10 @@ describe('AWS Module 1: S3, Rekognition & Lambda ImageProcessor Unit Tests', () 
     assert.strictEqual(result.status, 'FLAGGED_MODERATION');
     assert.deepStrictEqual(result.moderationLabels, ['Explicit Nudity']);
     assert.strictEqual(flaggedCalled, true);
+    assert.deepStrictEqual(publishedMetric, {
+      namespace: 'TravelShare/Media',
+      metricName: 'ModerationFlaggedCount',
+      value: 1
+    });
   });
 });

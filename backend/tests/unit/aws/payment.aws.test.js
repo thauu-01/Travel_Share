@@ -2,7 +2,8 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
 import { isAWSEnabled } from '../../../src/aws/aws.config.js';
 import { enqueuePaymentEvent } from '../../../src/aws/sqs.service.js';
-import { sendInvoiceEmail, buildInvoiceEmailHtml } from '../../../src/aws/ses.service.js';
+import { sendInvoiceEmail, buildInvoiceEmailHtml, sendTransactionalEmail } from '../../../src/aws/ses.service.js';
+import emailService from '../../../src/services/email.service.js';
 import paymentService from '../../../src/services/payment.service.js';
 import paymentRepository from '../../../src/repositories/payment.repository.js';
 import userRepository from '../../../src/repositories/user.repository.js';
@@ -10,12 +11,12 @@ import { vnpayConfig } from '../../../src/config/vnpay.config.js';
 import { sortObject, computeHmacFromSorted } from '../../../src/utils/vnpay.util.js';
 import { processSqsPaymentRecord, handler as paymentWorkerHandler } from '../../../../aws/lambda/paymentWorker/handler.js';
 
-function signVNPayParams(params) {
+function signVNPayParams(params, secret = vnpayConfig.hashSecret) {
   const clone = { ...params };
   delete clone.vnp_SecureHash;
   delete clone.vnp_SecureHashType;
   const sorted = sortObject(clone);
-  const vnp_SecureHash = computeHmacFromSorted(sorted, vnpayConfig.hashSecret);
+  const vnp_SecureHash = computeHmacFromSorted(sorted, secret);
   return { ...clone, vnp_SecureHash };
 }
 
@@ -244,5 +245,76 @@ describe('AWS Module 4: SQS FIFO, SES Invoice, Payment Idempotency & Lambda Work
     assert.strictEqual(batchResult.processedCount, 1);
     assert.strictEqual(batchResult.failedCount, 1);
     assert.deepStrictEqual(batchResult.batchItemFailures, [{ itemIdentifier: 'msg-fail' }]);
+  });
+
+  it('Lambda paymentWorker hỗ trợ payload thô từ API Gateway -> SQS và tự xác thực chữ ký HMAC-SHA512', async () => {
+    const secret = vnpayConfig.hashSecret || 'TEST_SECRET_KEY';
+    const signedParams = signVNPayParams({
+      vnp_TmnCode: vnpayConfig.tmnCode || 'TRAVELSHARE',
+      vnp_TxnRef: 'TS_APIGW_01',
+      vnp_Amount: '5000000',
+      vnp_ResponseCode: '00',
+      vnp_BankCode: 'NCB',
+      vnp_TransactionNo: '777888'
+    }, secret);
+    const rawQuery = new URLSearchParams(signedParams).toString();
+
+    const invalidRes = await processSqsPaymentRecord(
+      {
+        body: JSON.stringify({
+          source: 'apigw-vnpay',
+          rawQuery: rawQuery.replace(signedParams.vnp_SecureHash, '0'.repeat(128))
+        })
+      },
+      { vnpayHashSecret: secret }
+    );
+    assert.strictEqual(invalidRes.status, 'INVALID_SIGNATURE');
+
+    let settledTxn = null;
+    const validRes = await processSqsPaymentRecord(
+      {
+        body: JSON.stringify({
+          source: 'apigw-vnpay',
+          rawQuery
+        })
+      },
+      {
+        vnpayHashSecret: secret,
+        onSettlePayment: async (payload) => {
+          settledTxn = payload.txnRef;
+          return {
+            settled: true,
+            alreadyProcessed: false,
+            userEmail: 'apigw@travelshare.vn',
+            payment: {
+              txn_ref: payload.txnRef,
+              credits_purchased: 5,
+              amount: 50000,
+              order_info: 'Nang cap 5 luot AI',
+              paid_at: new Date()
+            }
+          };
+        },
+        sendInvoiceEmail: async () => ({ mock: true, MessageId: 'ses-apigw-1' })
+      }
+    );
+    assert.strictEqual(validRes.status, 'SETTLED');
+    assert.strictEqual(settledTxn, 'TS_APIGW_01');
+  });
+
+  it('EmailService.sendOtpEmail sử dụng Amazon SES (mock khi local không có SMTP) cho OTP emails', async () => {
+    delete process.env.MAIL_USER;
+    delete process.env.MAIL_PASSWORD;
+
+    const otpRes = await emailService.sendOtpEmail('otp@travelshare.vn', '123456', 'Minh');
+    assert.strictEqual(otpRes.mock, true);
+    assert.strictEqual(otpRes.toEmail, 'otp@travelshare.vn');
+    assert.ok(otpRes.subject.includes('OTP'));
+    assert.ok(otpRes.html.includes('123456'));
+
+    await assert.rejects(
+      () => sendTransactionalEmail({ toEmail: 'bad-email', subject: 'Hi', html: '<p>Hi</p>' }),
+      (err) => err.statusCode === 400
+    );
   });
 });
