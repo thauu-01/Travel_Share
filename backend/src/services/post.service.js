@@ -1,9 +1,11 @@
 import postRepository from '../repositories/post.repository.js';
+import commentRepository from '../repositories/comment.repository.js';
 import placeRepository from '../repositories/place.repository.js';
 import tripRepository from '../repositories/trip.repository.js';
 import appEventEmitter from '../events/eventEmitter.js';
 import eventTypes from '../events/eventTypes.js';
 import { detectImageLabels } from '../aws/rekognition.service.js';
+import { analyzeReviewsSentiment } from '../aws/bedrock.service.js';
 import { awsConfig } from '../aws/aws.config.js';
 import ApiError from '../utils/apiError.js';
 
@@ -258,6 +260,49 @@ export class PostService {
     }
 
     return result;
+  }
+
+  /**
+   * Aggregate post comments & nested replies and analyze sentiment via Amazon Bedrock (or local mock).
+   */
+  async analyzePostReviews(postId) {
+    const post = await postRepository.findById(postId);
+    if (!post) {
+      throw ApiError.notFound('Không tìm thấy bài viết');
+    }
+
+    const comments = await commentRepository.getCommentsByPostId(postId);
+    const reviewTexts = [];
+    for (const c of comments || []) {
+      if (c?.content && String(c.content).trim()) {
+        reviewTexts.push(String(c.content).trim());
+      }
+      if (Array.isArray(c?.replies)) {
+        for (const r of c.replies) {
+          if (r?.content && String(r.content).trim()) {
+            reviewTexts.push(String(r.content).trim());
+          }
+        }
+      }
+    }
+
+    if (reviewTexts.length === 0) {
+      throw ApiError.badRequest('Bài viết chưa có bình luận nào để phân tích');
+    }
+
+    const insights = await analyzeReviewsSentiment(reviewTexts, {
+      postTitle: post.title
+    });
+
+    try {
+      if (typeof postRepository.updateById === 'function') {
+        await postRepository.updateById(postId, { review_insights: insights });
+      }
+    } catch (persistErr) {
+      console.warn('[PostService] Could not cache review_insights:', persistErr.message);
+    }
+
+    return insights;
   }
 }
 

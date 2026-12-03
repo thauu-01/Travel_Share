@@ -1,6 +1,7 @@
 import tripService from '../services/trip.service.js';
 import { retrieveAndGenerate, listRagGuides } from '../aws/bedrock.rag.service.js';
 import { calculateRouteMatrix, calculateRoutes, optimizeWaypointOrder } from '../aws/location.service.js';
+import { translateText, translateTexts, translateReviewInsights } from '../aws/translate.service.js';
 import ApiResponse from '../utils/apiResponse.js';
 import ApiError from '../utils/apiError.js';
 
@@ -87,10 +88,36 @@ export const calculateTripRoutes = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/ai/translate
+ * Translates plain text, text arrays, or ReviewInsights payloads via Amazon Translate (or local mock).
+ */
+export const translateContent = async (req, res, next) => {
+  try {
+    const { text, texts, insights, targetLanguage = 'en', sourceLanguage = 'vi' } = req.body || {};
+
+    if (insights && typeof insights === 'object') {
+      const translated = await translateReviewInsights(insights, targetLanguage, sourceLanguage);
+      return ApiResponse.success(res, translated, 'Dịch nội dung đánh giá hoàn tất');
+    }
+
+    if (Array.isArray(texts)) {
+      const translated = await translateTexts(texts, targetLanguage, sourceLanguage);
+      return ApiResponse.success(res, translated, 'Dịch danh sách văn bản hoàn tất');
+    }
+
+    const translated = await translateText(text, targetLanguage, sourceLanguage);
+    return ApiResponse.success(res, translated, 'Dịch văn bản hoàn tất');
+  } catch (err) {
+    next(err);
+  }
+};
+
 export default {
   visualTripPlanner,
   ragSearch,
   ragGuides,
   routeMatrix,
-  calculateTripRoutes
+  calculateTripRoutes,
+  translateContent
 };

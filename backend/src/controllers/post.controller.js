@@ -70,6 +70,15 @@ class PostController {
       next(err);
     }
   }
+
+  async analyzeReviews(req, res, next) {
+    try {
+      const insights = await postService.analyzePostReviews(req.params.id);
+      return ApiResponse.success(res, insights, 'Phân tích hoàn tất');
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 const controllerInstance = new PostController();

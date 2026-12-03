@@ -14,7 +14,17 @@ const postSchema = new mongoose.Schema({
   view_count: { type: Number, default: 0 },
   tags: { type: [String], default: [] },
   is_moderated: { type: Boolean, default: true },
-  moderation_labels: { type: [String], default: [] }
+  moderation_labels: { type: [String], default: [] },
+  review_insights: {
+    sentiment: { type: String, enum: ['POSITIVE', 'NEGATIVE', 'MIXED', 'NEUTRAL', null], default: null },
+    positivePercentage: { type: Number, default: null },
+    pros: { type: [String], default: [] },
+    cons: { type: [String], default: [] },
+    summary: { type: String, default: null },
+    commentCount: { type: Number, default: 0 },
+    analyzedAt: { type: Date, default: null },
+    isMock: { type: Boolean, default: true }
+  }
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
   toJSON: { virtuals: true },

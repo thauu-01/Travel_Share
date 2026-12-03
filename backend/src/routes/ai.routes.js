@@ -4,10 +4,11 @@ import {
   ragSearch,
   ragGuides,
   routeMatrix,
-  calculateTripRoutes
+  calculateTripRoutes,
+  translateContent
 } from '../controllers/ai.controller.js';
 import { authenticate } from '../middlewares/auth.middleware.js';
-import { routeLimiter } from '../middlewares/rateLimiter.middleware.js';
+import { routeLimiter, aiLimiter } from '../middlewares/rateLimiter.middleware.js';
 
 const router = express.Router();
 
@@ -21,5 +22,8 @@ router.get('/rag-guides', authenticate, ragGuides);
 // Amazon Location Service Routes v2 (rate-limited to control AWS costs)
 router.post('/route-matrix', authenticate, routeLimiter, routeMatrix);
 router.post('/routes', authenticate, routeLimiter, calculateTripRoutes);
+
+// Amazon Translate (rate-limited)
+router.post('/translate', authenticate, aiLimiter, translateContent);
 
 export default router;

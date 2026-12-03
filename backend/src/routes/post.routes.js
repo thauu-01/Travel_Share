@@ -4,7 +4,7 @@ import postController from '../controllers/post.controller.js';
 import adminController from '../controllers/admin.controller.js';
 import { authenticate, optionalAuth, requireAdmin } from '../middlewares/auth.middleware.js';
 import { uploadMultiple, handleUploadError } from '../middlewares/upload.middleware.js';
-import { createContentLimiter } from '../middlewares/rateLimiter.middleware.js';
+import { createContentLimiter, aiLimiter } from '../middlewares/rateLimiter.middleware.js';
 import { validateCreatePost, validateUpdatePost } from '../validators/post.validator.js';
 
 // Public/User routes
@@ -30,6 +30,7 @@ router.put(
 );
 router.delete('/:id', authenticate, postController.delete);
 router.post('/:id/like', authenticate, postController.toggleLike);
+router.post('/:id/analyze-reviews', authenticate, aiLimiter, postController.analyzeReviews);
 
 // Admin post management routes
 router.get('/admin/list', authenticate, requireAdmin, adminController.getPosts);
