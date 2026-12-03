@@ -68,21 +68,18 @@ export function buildInvoiceEmailHtml(invoiceData) {
 }
 
 /**
- * Send e-invoice confirmation email via Amazon SES (or local mock logger when AWS is not enabled).
+ * Send a transactional HTML email via Amazon SES (or local mock logger when AWS/SES is disabled).
  */
-export async function sendInvoiceEmail(toEmail, invoiceData) {
+export async function sendTransactionalEmail({ toEmail, subject, html, logLabel = 'Transactional email' }) {
   if (!toEmail || typeof toEmail !== 'string' || !toEmail.includes('@')) {
-    throw ApiError.badRequest('Email người nhận hóa đơn không hợp lệ');
+    throw ApiError.badRequest('Email người nhận không hợp lệ');
   }
-  if (!invoiceData?.txnRef) {
-    throw ApiError.badRequest('Thiếu mã giao dịch txnRef trong hóa đơn');
+  if (!subject || !html) {
+    throw ApiError.badRequest('Thiếu tiêu đề hoặc nội dung email');
   }
-
-  const subject = `[TravelShare] Hóa đơn giao dịch #${invoiceData.txnRef}`;
-  const html = buildInvoiceEmailHtml(invoiceData);
 
   if (!isAWSEnabled() || (!awsConfig.sesDomain && !awsConfig.sesFromEmail)) {
-    console.info('[SES Mock] Invoice email sent (mock) to:', toEmail, '| txnRef:', invoiceData.txnRef);
+    console.info(`[SES Mock] ${logLabel} sent (mock) to:`, toEmail, '| subject:', subject);
     return {
       mock: true,
       MessageId: `mock-ses-${Date.now()}`,
@@ -115,7 +112,29 @@ export async function sendInvoiceEmail(toEmail, invoiceData) {
   };
 }
 
+/**
+ * Send e-invoice confirmation email via Amazon SES (or local mock logger when AWS is not enabled).
+ */
+export async function sendInvoiceEmail(toEmail, invoiceData) {
+  if (!toEmail || typeof toEmail !== 'string' || !toEmail.includes('@')) {
+    throw ApiError.badRequest('Email người nhận hóa đơn không hợp lệ');
+  }
+  if (!invoiceData?.txnRef) {
+    throw ApiError.badRequest('Thiếu mã giao dịch txnRef trong hóa đơn');
+  }
+
+  const subject = `[TravelShare] Hóa đơn giao dịch #${invoiceData.txnRef}`;
+  const html = buildInvoiceEmailHtml(invoiceData);
+  return await sendTransactionalEmail({
+    toEmail,
+    subject,
+    html,
+    logLabel: `Invoice email (#${invoiceData.txnRef})`
+  });
+}
+
 export default {
   buildInvoiceEmailHtml,
+  sendTransactionalEmail,
   sendInvoiceEmail
 };

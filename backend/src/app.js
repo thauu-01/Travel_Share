@@ -8,10 +8,12 @@ dotenv.config();
 import './models/index.js';
 
 import apiRoutes from './routes/index.js';
+import { getAllowedOrigins } from './aws/aws.config.js';
 import errorHandler from './middlewares/errorHandler.middleware.js';
 import notFoundHandler from './middlewares/notFound.middleware.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Middlewares cơ bản
 app.use(express.json({ limit: '10mb', charset: 'utf8' }));
@@ -24,9 +26,18 @@ app.use((req, res, next) => {
   next();
 });
 
-// Cấu hình CORS
+// Cấu hình CORS (bật strict allowlist khi CORS_STRICT=true trên production)
 app.use(cors({
-  origin: (origin, callback) => callback(null, true),
+  origin: (origin, callback) => {
+    if (!origin || process.env.CORS_STRICT !== 'true') {
+      return callback(null, true);
+    }
+    const allowed = getAllowedOrigins();
+    if (allowed.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+  },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true

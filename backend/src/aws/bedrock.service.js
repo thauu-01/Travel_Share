@@ -1,5 +1,6 @@
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { isAWSEnabled, awsConfig } from './aws.config.js';
+import { publishMetric } from './cloudwatch.service.js';
 
 const DESTINATION_MOCK_PRESETS = {
   'đà nẵng': {
@@ -313,6 +314,7 @@ export async function invokeBedrockText(prompt, { maxTokens = 1500, modelId = aw
     return buildMockTripJson(prompt, false);
   }
 
+  const startedAt = Date.now();
   const client = new BedrockRuntimeClient({ region: awsConfig.region });
   const command = new InvokeModelCommand({
     modelId,
@@ -325,6 +327,12 @@ export async function invokeBedrockText(prompt, { maxTokens = 1500, modelId = aw
   });
 
   const response = await client.send(command);
+  publishMetric({
+    namespace: 'TravelShare/AI',
+    metricName: 'BedrockInvokeLatencyMs',
+    value: Date.now() - startedAt,
+    unit: 'Milliseconds'
+  });
   return extractAnthropicText(response.body);
 }
 
@@ -343,6 +351,7 @@ export async function invokeBedrockMultimodal(
     return buildMockTripJson(textPrompt, true);
   }
 
+  const startedAt = Date.now();
   const cleanBase64 = String(imageBase64 || '').replace(/^data:image\/\w+;base64,/, '');
   const client = new BedrockRuntimeClient({ region: awsConfig.region });
   const command = new InvokeModelCommand({
@@ -365,6 +374,12 @@ export async function invokeBedrockMultimodal(
   });
 
   const response = await client.send(command);
+  publishMetric({
+    namespace: 'TravelShare/AI',
+    metricName: 'BedrockInvokeLatencyMs',
+    value: Date.now() - startedAt,
+    unit: 'Milliseconds'
+  });
   return extractAnthropicText(response.body);
 }
 

@@ -1,6 +1,75 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
+function normalizeDomainHost(rawDomain = '') {
+  return String(rawDomain || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+}
+
+/**
+ * Resolve canonical public application URL from APP_URL, CUSTOM_DOMAIN, CLOUDFRONT_DOMAIN, or CLIENT_URL.
+ */
+export function getAppUrl() {
+  if (process.env.APP_URL?.trim()) {
+    return process.env.APP_URL.trim().replace(/\/+$/, '');
+  }
+  const host = normalizeDomainHost(process.env.CUSTOM_DOMAIN || process.env.CLOUDFRONT_DOMAIN);
+  if (host) {
+    return `https://${host}`;
+  }
+  if (process.env.CLIENT_URL?.trim()) {
+    return process.env.CLIENT_URL.trim().replace(/\/+$/, '');
+  }
+  return 'http://localhost:5173';
+}
+
+/**
+ * Build allowlisted CORS origins covering local dev, CloudFront domain, Route 53 custom domain, and CORS_ORIGINS.
+ */
+export function getAllowedOrigins() {
+  const origins = new Set([
+    'http://localhost:5173',
+    'http://127.0.0.1:5173'
+  ]);
+
+  const addOrigin = (val) => {
+    const trimmed = String(val || '').trim().replace(/\/+$/, '');
+    if (!trimmed) return;
+    if (/^https?:\/\//i.test(trimmed)) {
+      origins.add(trimmed);
+    } else {
+      origins.add(`https://${trimmed}`);
+    }
+  };
+
+  addOrigin(process.env.CLIENT_URL);
+  addOrigin(process.env.APP_URL);
+
+  const customHost = normalizeDomainHost(process.env.CUSTOM_DOMAIN);
+  if (customHost) {
+    origins.add(`https://${customHost}`);
+    if (!customHost.startsWith('www.')) {
+      origins.add(`https://www.${customHost}`);
+    }
+  }
+
+  const cfHost = normalizeDomainHost(process.env.CLOUDFRONT_DOMAIN);
+  if (cfHost) {
+    origins.add(`https://${cfHost}`);
+    if (!cfHost.endsWith('.cloudfront.net') && !cfHost.startsWith('www.')) {
+      origins.add(`https://www.${cfHost}`);
+    }
+  }
+
+  if (process.env.CORS_ORIGINS) {
+    process.env.CORS_ORIGINS.split(',').forEach(addOrigin);
+  }
+
+  return [...origins];
+}
+
 /**
  * Determine whether real AWS SDK calls should be used.
  * Keeps local development in Mock Mode unless USE_AWS_MOCK !== 'true'
@@ -24,7 +93,13 @@ export const awsConfig = {
   s3MediaBucket: process.env.S3_MEDIA_BUCKET || 'travelshare-media-vault-local',
   s3RagBucket: process.env.S3_RAG_BUCKET || 'travelshare-rag-knowledge-local',
   cloudfrontDomain: process.env.CLOUDFRONT_DOMAIN || '',
-  bedrockModelId: process.env.BEDROCK_MODEL_ID || 'global.anthropic.claude-haiku-5-5',
+  get customDomain() {
+    return normalizeDomainHost(process.env.CUSTOM_DOMAIN || '');
+  },
+  get appUrl() {
+    return getAppUrl();
+  },
+  bedrockModelId: process.env.BEDROCK_MODEL_ID || 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
   bedrockJsonModelId: process.env.BEDROCK_JSON_MODEL_ID || 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
   bedrockKnowledgeBaseId: process.env.BEDROCK_KNOWLEDGE_BASE_ID || '',
   bedrockRagModelArn: process.env.BEDROCK_RAG_MODEL_ARN || '',
@@ -35,5 +110,7 @@ export const awsConfig = {
 
 export default {
   isAWSEnabled,
+  getAppUrl,
+  getAllowedOrigins,
   awsConfig
 };
