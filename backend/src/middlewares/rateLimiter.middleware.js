@@ -62,10 +62,23 @@ export const routeLimiter = rateLimit({
   }
 });
 
+export const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  skip: skipInTest,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Bạn sử dụng tính năng AI quá nhanh. Vui lòng chờ 1 phút rồi thử lại.'
+  }
+});
+
 export default {
   globalLimiter,
   authLimiter,
   chatLimiter,
   createContentLimiter,
-  routeLimiter
+  routeLimiter,
+  aiLimiter
 };

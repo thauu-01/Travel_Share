@@ -157,6 +157,152 @@ function extractAnthropicText(responseBody) {
   return decoded?.content?.[0]?.text || '';
 }
 
+const POSITIVE_KEYWORDS = [
+  'đẹp', 'tuyệt', 'tuyệt vời', 'ngon', 'thích', 'hài lòng', 'sạch', 'sạch sẽ',
+  'rẻ', 'hợp lý', 'nhiệt tình', 'thân thiện', 'xuất sắc', 'ấn tượng', 'đáng đi',
+  'mát mẻ', 'chill', 'yên bình', 'tốt', 'ok', 'great', 'amazing', 'love', 'good', 'clean'
+];
+
+const NEGATIVE_KEYWORDS = [
+  'tệ', 'đắt', 'mắc', 'bẩn', 'dơ', 'chán', 'đông', 'chen chúc', 'ồn', 'chậm',
+  'thất vọng', 'dở', 'kẹt xe', 'nóng', 'khó chịu', 'chặt chém', 'hư', 'bad', 'worst', 'dirty', 'expensive'
+];
+
+function buildMockSentimentAnalysis(reviews = [], { postTitle = '' } = {}) {
+  let posHits = 0;
+  let negHits = 0;
+  const detectedPros = [];
+  const detectedCons = [];
+
+  for (const review of reviews) {
+    const lower = String(review || '').toLowerCase();
+    const hasPos = POSITIVE_KEYWORDS.some((kw) => lower.includes(kw));
+    const hasNeg = NEGATIVE_KEYWORDS.some((kw) => lower.includes(kw));
+
+    if (hasPos) {
+      posHits += 1;
+      if (detectedPros.length < 3) {
+        detectedPros.push(review.trim().slice(0, 90));
+      }
+    }
+    if (hasNeg) {
+      negHits += 1;
+      if (detectedCons.length < 3) {
+        detectedCons.push(review.trim().slice(0, 90));
+      }
+    }
+  }
+
+  let positivePercentage = 75;
+  if (posHits + negHits > 0) {
+    positivePercentage = Math.round((posHits / (posHits + negHits)) * 100);
+  }
+
+  let sentiment = 'NEUTRAL';
+  if (positivePercentage >= 70) sentiment = 'POSITIVE';
+  else if (positivePercentage <= 35 && negHits > 0) sentiment = 'NEGATIVE';
+  else if (posHits > 0 && negHits > 0) sentiment = 'MIXED';
+
+  const pros = detectedPros.length > 0
+    ? detectedPros
+    : ['Cảnh quan và không gian trải nghiệm được đánh giá tích cực', 'Phù hợp cho chuyến đi khám phá cùng bạn bè và gia đình'];
+
+  const cons = detectedCons.length > 0
+    ? detectedCons
+    : negHits === 0 && sentiment === 'POSITIVE'
+      ? ['Có thể đông khách vào dịp cuối tuần hoặc mùa cao điểm']
+      : ['Một số trải nghiệm dịch vụ cần được chuẩn bị trước khi đi'];
+
+  const subject = postTitle ? `"${postTitle}"` : 'địa điểm này';
+  const summary = sentiment === 'POSITIVE'
+    ? `Đa số bình luận (${positivePercentage}%) đánh giá tích cực về ${subject}, nổi bật ở trải nghiệm thực tế và không gian.`
+    : sentiment === 'NEGATIVE'
+      ? `Phần lớn phản hồi (${100 - positivePercentage}% chưa hài lòng) lưu ý cần cân nhắc kỹ chi phí và chất lượng dịch vụ tại ${subject}.`
+      : `Cộng đồng có đánh giá đa chiều về ${subject} (${positivePercentage}% tích cực), khen trải nghiệm chính nhưng góp ý một vài điểm cần lưu ý.`;
+
+  return {
+    sentiment,
+    positivePercentage,
+    pros,
+    cons,
+    summary,
+    commentCount: reviews.length,
+    analyzedAt: new Date().toISOString(),
+    isMock: true
+  };
+}
+
+function parseSentimentJson(rawText, reviewCount) {
+  const cleaned = String(rawText || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  const parsed = JSON.parse(match ? match[0] : cleaned);
+
+  const allowedSentiments = new Set(['POSITIVE', 'NEGATIVE', 'MIXED', 'NEUTRAL']);
+  const sentiment = allowedSentiments.has(String(parsed.sentiment).toUpperCase())
+    ? String(parsed.sentiment).toUpperCase()
+    : 'MIXED';
+  const pctNum = Number(parsed.positivePercentage);
+  const positivePercentage = Number.isFinite(pctNum)
+    ? Math.min(100, Math.max(0, Math.round(pctNum)))
+    : 50;
+
+  return {
+    sentiment,
+    positivePercentage,
+    pros: Array.isArray(parsed.pros) ? parsed.pros.map(String).filter(Boolean).slice(0, 5) : [],
+    cons: Array.isArray(parsed.cons) ? parsed.cons.map(String).filter(Boolean).slice(0, 5) : [],
+    summary: String(parsed.summary || '').trim(),
+    commentCount: reviewCount,
+    analyzedAt: new Date().toISOString(),
+    isMock: false
+  };
+}
+
+/**
+ * Analyze community review comments using Amazon Bedrock (or smart keyword mock locally).
+ */
+export async function analyzeReviewsSentiment(reviews = [], context = {}) {
+  const cleanReviews = (Array.isArray(reviews) ? reviews : [])
+    .map((r) => (typeof r === 'string' ? r.trim() : String(r?.content || '').trim()))
+    .filter(Boolean)
+    .slice(0, 40);
+
+  if (cleanReviews.length === 0) {
+    throw new Error('Không có bình luận hợp lệ để phân tích cảm xúc');
+  }
+
+  if (!isAWSEnabled()) {
+    console.info(`[Bedrock Sentiment Mock] Analyzing ${cleanReviews.length} comments`);
+    return buildMockSentimentAnalysis(cleanReviews, context);
+  }
+
+  const aggregated = cleanReviews
+    .map((content, idx) => `[${idx + 1}] ${content.slice(0, 300)}`)
+    .join('\n');
+
+  const prompt = `Bạn là chuyên gia phân tích trải nghiệm du lịch của TravelShare.
+${context.postTitle ? `Bài viết: "${context.postTitle}"` : ''}
+Dưới đây là các đánh giá từ cộng đồng du khách:
+"""
+${aggregated}
+"""
+
+Phân tích và trả về DUY NHẤT JSON hợp lệ:
+{
+  "sentiment": "POSITIVE" | "NEGATIVE" | "MIXED" | "NEUTRAL",
+  "positivePercentage": <số nguyên 0-100>,
+  "pros": ["<Ưu điểm 1>", "<Ưu điểm 2>"],
+  "cons": ["<Nhược điểm 1>", "<Nhược điểm 2>"],
+  "summary": "<Tóm tắt ngắn gọn 1-2 câu bằng tiếng Việt>"
+}`;
+
+  const rawText = await invokeBedrockText(prompt, {
+    maxTokens: 900,
+    modelId: awsConfig.bedrockJsonModelId || awsConfig.bedrockModelId
+  });
+  return parseSentimentJson(rawText, cleanReviews.length);
+}
+
 /**
  * Invoke Amazon Bedrock (Claude Haiku 5.5 / 4.5) with text prompt.
  * Returns structured mock JSON locally when AWS credentials are not enabled.
@@ -224,5 +370,6 @@ export async function invokeBedrockMultimodal(
 
 export default {
   invokeBedrockText,
-  invokeBedrockMultimodal
+  invokeBedrockMultimodal,
+  analyzeReviewsSentiment
 };

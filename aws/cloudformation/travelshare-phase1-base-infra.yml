@@ -516,6 +516,14 @@ Resources:
                   - ses:SendEmail
                   - ses:SendRawEmail
                 Resource: '*'
+        - PolicyName: TranslateAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - translate:TranslateText
+                Resource: '*'
 
   # =========================================================================
   # 6. LOAD BALANCING (ALB + Target Group)
