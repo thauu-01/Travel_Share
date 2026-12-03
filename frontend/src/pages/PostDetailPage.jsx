@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { postAPI, commentAPI, reportAPI } from '../services/api';
+import ReviewInsights from '../components/post/ReviewInsights';
 import toast from 'react-hot-toast';
 import { FiHeart, FiMessageCircle, FiEye, FiShare2, FiMapPin, FiSend, FiFlag, FiX, FiChevronLeft, FiChevronRight, FiZoomIn, FiCalendar } from 'react-icons/fi';
 
@@ -528,6 +529,13 @@ export default function PostDetailPage() {
           {/* Comments */}
           <div className="mt-8">
             <h3 className="text-xl font-bold text-slate-900 mb-6">Bình luận ({comments.length})</h3>
+
+            <ReviewInsights
+              postId={post.id || id}
+              commentCount={comments.length}
+              initialInsights={post.review_insights}
+              isAuthenticated={isAuthenticated}
+            />
             
             {isAuthenticated ? (
               <form className="flex gap-4 mb-10 bg-gray-50 p-5 rounded-2xl border border-gray-100" onSubmit={handleComment}>

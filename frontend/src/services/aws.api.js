@@ -23,6 +23,12 @@ export const awsAPI = {
   calculateRoutes: ({ origin, destination, waypoints = [], travelMode = 'Car' }) =>
     API.post('/ai/routes', { origin, destination, waypoints, travelMode }),
 
+  analyzePostReviews: (postId) =>
+    API.post(`/posts/${postId}/analyze-reviews`),
+
+  translateText: ({ text, texts, insights, targetLanguage = 'en', sourceLanguage = 'vi' }) =>
+    API.post('/ai/translate', { text, texts, insights, targetLanguage, sourceLanguage }),
+
   /**
    * Upload directly from browser to S3 Presigned URL (or local mock PUT endpoint).
    * Uses a bare axios call without Authorization header so real S3 Presigned URL signatures stay valid.
