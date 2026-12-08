@@ -65,6 +65,20 @@ export function verifyResetToken(token) {
   return jwt.verify(token, accessSecret);
 }
 
+export function generateRegisterOtpToken(email, otpHash) {
+  const { accessSecret } = getJwtSecrets();
+  return jwt.sign(
+    { email, otpHash, purpose: 'register_otp' },
+    accessSecret,
+    { expiresIn: '10m' }
+  );
+}
+
+export function verifyRegisterOtpToken(token) {
+  const { accessSecret } = getJwtSecrets();
+  return jwt.verify(token, accessSecret);
+}
+
 export function userPublicInfo(user) {
   if (!user) return null;
   return {

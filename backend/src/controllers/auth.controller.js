@@ -3,6 +3,15 @@ import { setRefreshCookie, clearRefreshCookie } from '../utils/token.util.js';
 import ApiResponse from '../utils/apiResponse.js';
 
 class AuthController {
+  async sendRegisterOtp(req, res, next) {
+    try {
+      const result = await authService.sendRegisterOtp(req.body);
+      return ApiResponse.success(res, { otpToken: result.otpToken }, result.message);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async register(req, res, next) {
     try {
       const { user, accessToken, refreshToken } = await authService.register(req.body);

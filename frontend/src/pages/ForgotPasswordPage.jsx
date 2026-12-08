@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { authAPI } from '../services/api';
 import toast from 'react-hot-toast';
@@ -49,15 +49,48 @@ export default function ForgotPasswordPage() {
   const [resetToken, setResetToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [otpExpiry, setOtpExpiry] = useState(0);
 
   const otpRefs = useRef([]);
+  const resendTimerRef = useRef(null);
+  const expiryTimerRef = useRef(null);
 
-  // Start countdown for resend OTP
-  function startCountdown(sec = 60) {
-    setCountdown(sec);
-    const timer = setInterval(() => {
+  useEffect(() => {
+    return () => {
+      if (resendTimerRef.current) clearInterval(resendTimerRef.current);
+      if (expiryTimerRef.current) clearInterval(expiryTimerRef.current);
+    };
+  }, []);
+
+  function formatTime(totalSec) {
+    const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const s = String(totalSec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  // Start resend cooldown (60s) and OTP validity countdown (10 minutes = 600s)
+  function startCountdown(resendSec = 60, expirySec = 600) {
+    if (resendTimerRef.current) clearInterval(resendTimerRef.current);
+    if (expiryTimerRef.current) clearInterval(expiryTimerRef.current);
+
+    setCountdown(resendSec);
+    resendTimerRef.current = setInterval(() => {
       setCountdown(prev => {
-        if (prev <= 1) { clearInterval(timer); return 0; }
+        if (prev <= 1) {
+          clearInterval(resendTimerRef.current);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    setOtpExpiry(expirySec);
+    expiryTimerRef.current = setInterval(() => {
+      setOtpExpiry(prev => {
+        if (prev <= 1) {
+          clearInterval(expiryTimerRef.current);
+          return 0;
+        }
         return prev - 1;
       });
     }, 1000);
@@ -245,9 +278,19 @@ export default function ForgotPasswordPage() {
                     ))}
                   </div>
 
-                  <div className="text-center mt-4">
+                  <div className="text-center mt-4 space-y-1.5">
+                    {otpExpiry > 0 ? (
+                      <p className="text-xs text-slate-500">
+                        Mã OTP có hiệu lực trong <span className="font-bold text-emerald-600">{formatTime(otpExpiry)}</span>
+                      </p>
+                    ) : (
+                      <p className="text-xs font-semibold text-red-500">
+                        Mã OTP đã hết hạn (10 phút). Vui lòng gửi lại mã mới.
+                      </p>
+                    )}
+
                     {countdown > 0 ? (
-                      <p className="text-xs text-slate-400">Gửi lại mã sau <span className="font-bold text-blue-600">{countdown}s</span></p>
+                      <p className="text-xs text-slate-400">Chưa nhận được mã? Gửi lại sau <span className="font-bold text-blue-600">{countdown}s</span></p>
                     ) : (
                       <button type="button" onClick={handleResendOtp} disabled={loading}
                         className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline transition-colors disabled:opacity-50">

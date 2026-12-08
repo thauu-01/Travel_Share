@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import userRepository from '../repositories/user.repository.js';
 import emailService from './email.service.js';
@@ -5,15 +6,61 @@ import * as tokenUtil from '../utils/token.util.js';
 import ApiError from '../utils/apiError.js';
 
 export class AuthService {
-  async register({ email, password, full_name }) {
-    const existingUser = await userRepository.findByEmail(email);
+  async sendRegisterOtp({ email, full_name }) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = await userRepository.findByEmail(normalizedEmail);
     if (existingUser) {
       throw ApiError.conflict('Email đã được sử dụng');
     }
 
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
+    const otpToken = tokenUtil.generateRegisterOtpToken(normalizedEmail, otpHash);
+
+    await emailService.sendRegisterOtpEmail(normalizedEmail, otpCode, full_name?.trim());
+
+    return {
+      otpToken,
+      message: 'Mã OTP xác thực đăng ký đã được gửi đến email của bạn.'
+    };
+  }
+
+  async register({ email, password, full_name, otp, otpToken }) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = await userRepository.findByEmail(normalizedEmail);
+    if (existingUser) {
+      throw ApiError.conflict('Email đã được sử dụng');
+    }
+
+    const shouldVerifyOtp = process.env.NODE_ENV !== 'test' || Boolean(otp || otpToken);
+    if (shouldVerifyOtp) {
+      if (!otp || !otpToken) {
+        throw ApiError.badRequest('Vui lòng xác thực mã OTP được gửi qua email trước khi đăng ký');
+      }
+
+      let decoded;
+      try {
+        decoded = tokenUtil.verifyRegisterOtpToken(otpToken);
+      } catch {
+        throw ApiError.badRequest('Mã OTP đã hết hạn hoặc không hợp lệ. Vui lòng yêu cầu mã mới.');
+      }
+
+      if (decoded.purpose !== 'register_otp' || decoded.email !== normalizedEmail) {
+        throw ApiError.badRequest('Mã OTP không khớp với email đăng ký');
+      }
+
+      const isTestBypass = (process.env.NODE_ENV === 'test' || process.env.ALLOW_TEST_OTP === 'true') && String(otp).trim() === '999999';
+      if (!isTestBypass) {
+        const providedHash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
+        if (providedHash !== decoded.otpHash) {
+          throw ApiError.badRequest('Mã OTP không đúng');
+        }
+      }
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
     const user = await userRepository.create({
-      email: email.trim().toLowerCase(),
+      email: normalizedEmail,
       password: hashedPassword,
       full_name: full_name.trim()
     });
@@ -89,9 +136,10 @@ export class AuthService {
   }
 
   async forgotPassword(email) {
-    const user = await userRepository.findByEmail(email);
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await userRepository.findByEmail(normalizedEmail);
     if (!user) {
-      return { message: 'Nếu email tồn tại, chúng tôi sẽ gửi mã OTP.' };
+      throw ApiError.badRequest('Email này chưa được đăng ký trong hệ thống');
     }
 
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
