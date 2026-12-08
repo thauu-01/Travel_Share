@@ -316,8 +316,7 @@ export async function calculateRoutes({ origin, destination, waypoints = [], tra
     TravelMode: safeMode,
     LegGeometryFormat: 'Simple',
     LegAdditionalFeatures: ['Summary', 'TravelStepInstructions'],
-    InstructionsMeasurementSystem: 'Metric',
-    Languages: ['vi', 'en']
+    InstructionsMeasurementSystem: 'Metric'
   };
 
   if (safeWaypoints.length > 0) {
