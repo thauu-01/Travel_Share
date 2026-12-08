@@ -116,7 +116,7 @@ describe('AWS Module 2 & 2.5: Bedrock Text, Multimodal Vision & RAG Unit Tests',
     }
   });
 
-  it('TripService.generateVisualAITrip kiểm tra ảnh đầu vào và không trừ credit của user VIP', async () => {
+  it('TripService.generateVisualAITrip kiểm tra ảnh đầu vào và không trừ credit của Admin', async () => {
     const origFindById = userRepository.findById;
     const origDeduct = userRepository.deductAiCredit;
     const origCreateTrip = tripRepository.create;
@@ -125,7 +125,7 @@ describe('AWS Module 2 & 2.5: Bedrock Text, Multimodal Vision & RAG Unit Tests',
     const origGetTripDetails = tripRepository.getTripByIdWithDetails;
 
     let deducted = false;
-    userRepository.findById = async () => ({ id: 9, is_vip: true, ai_credits: 0 });
+    userRepository.findById = async () => ({ id: 9, role: 'admin', is_vip: true, ai_credits: 0 });
     userRepository.deductAiCredit = async () => { deducted = true; };
     tripRepository.create = async (data) => ({ _id: 801, id: 801, ...data });
     tripRepository.createTripDay = async (data) => ({ _id: 811, id: 811, ...data });

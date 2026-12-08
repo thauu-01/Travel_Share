@@ -19,10 +19,19 @@ export function TripHeader({
     return (
       <div className="bg-white rounded-3xl p-8 border border-slate-200/80 shadow-sm text-center">
         <h2 className="text-xl font-bold text-slate-800 mb-2">Chưa chọn lịch trình nào</h2>
-        <p className="text-slate-500 text-sm mb-4">Hãy tạo một kế hoạch du lịch mới hoặc chọn lịch trình từ danh sách</p>
-        <Button variant="primary" onClick={onOpenCreate} icon={FiPlus}>
-          Tạo lịch trình ngay
-        </Button>
+        <p className="text-slate-500 text-sm mb-5">Hãy tạo một kế hoạch du lịch mới, nhờ AI thiết kế tự động hoặc chọn lịch trình từ danh sách</p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button variant="primary" onClick={onOpenCreate} icon={FiPlus}>
+            Tạo lịch trình ngay
+          </Button>
+          <button
+            type="button"
+            onClick={() => navigate('/trips/ai')}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/25 hover:from-amber-600 hover:to-orange-600 transition-all cursor-pointer border-none"
+          >
+            <FiZap size={16} /> Nhờ AI tạo lịch trình
+          </button>
+        </div>
       </div>
     );
   }

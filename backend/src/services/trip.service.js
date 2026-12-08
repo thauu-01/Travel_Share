@@ -211,7 +211,7 @@ class TripService {
     const user = await userRepository.findById(userId);
     if (!user) throw ApiError.notFound('Không tìm thấy người dùng');
 
-    if (!user.is_vip && (user.ai_credits ?? 0) <= 0) {
+    if (user.role !== 'admin' && (user.ai_credits ?? 0) <= 0) {
       throw ApiError.forbidden('Bạn đã hết lượt dùng AI. Vui lòng nâng cấp gói VIP để tiếp tục sử dụng tính năng này.');
     }
 
@@ -308,7 +308,7 @@ ${ragContext ? `\nDữ liệu tham khảo thực tế từ cẩm nang TravelShar
       throw ApiError.internal('Hệ thống AI đang bận hoặc quá tải, vui lòng thử lại sau giây lát.');
     }
 
-    if (!user.is_vip) {
+    if (user.role !== 'admin') {
       await userRepository.deductAiCredit(userId);
     }
 
@@ -329,7 +329,7 @@ ${ragContext ? `\nDữ liệu tham khảo thực tế từ cẩm nang TravelShar
     const user = await userRepository.findById(userId);
     if (!user) throw ApiError.notFound('Không tìm thấy người dùng');
 
-    if (!user.is_vip && (user.ai_credits ?? 0) <= 0) {
+    if (user.role !== 'admin' && (user.ai_credits ?? 0) <= 0) {
       throw ApiError.forbidden('Bạn đã hết lượt dùng AI. Vui lòng nâng cấp gói VIP để tiếp tục sử dụng tính năng này.');
     }
 
@@ -391,7 +391,7 @@ Trả về DUY NHẤT JSON hợp lệ theo cấu trúc:
       throw ApiError.internal('Phản hồi AI không đúng định dạng lịch trình.');
     }
 
-    if (!user.is_vip) {
+    if (user.role !== 'admin') {
       await userRepository.deductAiCredit(userId);
     }
 

@@ -62,8 +62,10 @@ export default function AITripPlannerPage() {
   }, [isAuthenticated, navigate, updateUser]);
 
   const aiCredits = user?.ai_credits ?? 0;
+  const isAdmin = user?.role === 'admin';
   const isVIP = user?.is_vip ?? false;
-  const hasCredits = isVIP || aiCredits > 0;
+  const isUnlimited = isAdmin;
+  const hasCredits = isAdmin || aiCredits > 0;
 
   const [mode, setMode] = useState('destination'); // 'destination' | 'vision'
   const [visionImage, setVisionImage] = useState(null); // { base64, mediaType, preview, name }
@@ -218,19 +220,45 @@ export default function AITripPlannerPage() {
               </p>
             </div>
 
-            {/* Credit Badge */}
-            <div className="flex-shrink-0">
-              {isVIP ? (
-                <div className="px-5 py-3 rounded-2xl bg-amber-400 text-slate-900 font-extrabold text-sm flex items-center gap-2 shadow-lg shadow-amber-500/30">
-                  <FiStar size={16} /> Thành Viên VIP Un-limited
+            {/* Credit Badge & Top-up Button */}
+            <div className="flex-shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              {isUnlimited ? (
+                <div className="px-5 py-3 rounded-2xl bg-amber-400 text-slate-900 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/30">
+                  <FiStar size={16} /> {isAdmin ? 'Admin • Unlimited' : 'Thành Viên VIP Unlimited'}
+                </div>
+              ) : isVIP ? (
+                <div className="px-5 py-3 rounded-2xl bg-amber-400 text-slate-900 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/30">
+                  <FiStar size={16} />
+                  <span>
+                    VIP • Còn <strong className="text-base font-black">{aiCredits}</strong> lượt sử dụng
+                  </span>
                 </div>
               ) : (
-                <div className="px-5 py-3 rounded-2xl bg-white/20 border border-white/30 text-white font-semibold text-sm flex items-center gap-2.5 backdrop-blur-md shadow-md">
+                <div className="px-5 py-3 rounded-2xl bg-white/20 border border-white/30 text-white font-semibold text-sm flex items-center justify-center gap-2.5 backdrop-blur-md shadow-md">
                   <FiZap size={16} className="text-amber-300" />
                   <span>
                     Còn <strong className="text-base font-extrabold text-amber-300">{aiCredits}</strong> lượt sử dụng
                   </span>
                 </div>
+              )}
+
+              {!isAdmin && (
+                <button
+                  type="button"
+                  onClick={handlePurchase}
+                  disabled={purchaseLoading}
+                  className="px-4 py-3 rounded-2xl bg-white text-blue-700 hover:bg-blue-50 font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-lg transition-all cursor-pointer border-none disabled:opacity-60"
+                  title="Nạp thêm 5 lượt AI VIP (50.000 VNĐ qua VNPay)"
+                >
+                  {purchaseLoading ? (
+                    <span className="w-4 h-4 border-2 border-blue-300 border-t-blue-700 rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <FiZap size={15} className="text-amber-500" />
+                      <span>+ Nạp thêm lượt</span>
+                    </>
+                  )}
+                </button>
               )}
             </div>
           </div>
