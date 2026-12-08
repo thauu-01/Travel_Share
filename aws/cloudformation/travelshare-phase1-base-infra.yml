@@ -863,17 +863,17 @@ Resources:
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
             CachedMethods: [GET, HEAD, OPTIONS]
             Compress: true
-            # Managed Cache Policy: CachingDisabled (4135ea2d-6df8-44a3-9df3-44ca84739728)
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-44ca84739728
-            # Managed Origin Request Policy: AllViewer (216adef6-5c7f-47e4-b989-5492eef07d36)
-            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eef07d36
+            # Managed Cache Policy: CachingDisabled (4135ea2d-6df8-44a3-9df3-4b5a84be39ad)
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            # Managed Origin Request Policy: AllViewer (216adef6-5c7f-47e4-b989-5492eafa07d3)
+            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
           - PathPattern: '/socket.io/*'
             TargetOriginId: ALBBackendOrigin
             ViewerProtocolPolicy: redirect-to-https
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
             CachedMethods: [GET, HEAD, OPTIONS]
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-44ca84739728
-            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eef07d36
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
         CustomErrorResponses:
           - ErrorCode: 403
             ResponseCode: 200
@@ -1228,11 +1228,12 @@ Resources:
       ApiId: !Ref VNPayHttpApi
       IntegrationType: AWS_PROXY
       IntegrationSubtype: SQS-SendMessage
+      ConnectionType: INTERNET
       PayloadFormatVersion: '1.0'
       CredentialsArn: !GetAtt VNPayApiGatewayRole.Arn
       RequestParameters:
         QueueUrl: !Ref VNPayPaymentQueue
-        MessageBody: '{"source":"apigw-vnpay","method":"$context.httpMethod","requestId":"$context.requestId","rawQuery":"$request.querystring","rawBody":"$request.body"}'
+        MessageBody: '$request.body'
         MessageGroupId: vnpay-payments
         MessageDeduplicationId: '$context.requestId'
 
@@ -1241,13 +1242,6 @@ Resources:
     Properties:
       ApiId: !Ref VNPayHttpApi
       RouteKey: 'POST /payment/vnpay-ipn'
-      Target: !Sub 'integrations/${VNPaySqsIntegration}'
-
-  VNPayIpnGetRoute:
-    Type: AWS::ApiGatewayV2::Route
-    Properties:
-      ApiId: !Ref VNPayHttpApi
-      RouteKey: 'GET /payment/vnpay-ipn'
       Target: !Sub 'integrations/${VNPaySqsIntegration}'
 
 Outputs:

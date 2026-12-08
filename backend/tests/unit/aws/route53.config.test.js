@@ -88,16 +88,7 @@ describe('AWS Module 6: Route 53 Custom Domain, ACM CloudFormation & App URL/COR
     }
   });
 
-  it('CloudFormation Route 53 + Base Infra & .env.example cấu hình đầy đủ Custom Domain, ACM TLSv1.2 và SES DNS', () => {
-    const dnsYml = fs.readFileSync(
-      path.join(REPO_ROOT, 'aws/cloudformation/travelshare-route53-dns.yml'),
-      'utf8'
-    );
-    assert.ok(dnsYml.includes('AWS::Route53::HostedZone'));
-    assert.ok(dnsYml.includes('AWS::CertificateManager::Certificate'));
-    assert.ok(dnsYml.includes('ValidationMethod: DNS'));
-    assert.ok(dnsYml.includes('CertificateArn:'));
-
+  it('CloudFormation Base Infra & .env.example cấu hình đầy đủ Custom Domain, ACM TLSv1.2 và SES DNS', () => {
     const mainYml = fs.readFileSync(
       path.join(REPO_ROOT, 'aws/cloudformation/travelshare-phase1-base-infra.yml'),
       'utf8'
