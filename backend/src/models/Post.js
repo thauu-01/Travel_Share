@@ -7,6 +7,7 @@ const postSchema = new mongoose.Schema({
   content: { type: String, required: true },
   user_id: { type: Number, ref: 'User', required: true },
   place_id: { type: Number, ref: 'Place', default: null },
+  category_id: { type: Number, ref: 'Category', default: null },
   trip_id: { type: Number, ref: 'Trip', default: null },
   rating: { type: Number, default: null, min: 1, max: 5 },
   status: { type: String, enum: ['draft', 'published', 'hidden', 'archived'], default: 'published' },
@@ -46,6 +47,13 @@ postSchema.virtual('author', {
 postSchema.virtual('place', {
   ref: 'Place',
   localField: 'place_id',
+  foreignField: '_id',
+  justOne: true
+});
+
+postSchema.virtual('category', {
+  ref: 'Category',
+  localField: 'category_id',
   foreignField: '_id',
   justOne: true
 });
