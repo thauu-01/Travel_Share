@@ -34,7 +34,17 @@ export default function PaymentReturnPage() {
       setStatus('error');
       return;
     }
-    pollStatus();
+    const verifyAndPoll = async () => {
+      if (searchParams.get('vnp_SecureHash')) {
+        try {
+          await paymentAPI.verifyReturn(searchParams.toString());
+        } catch {
+          // Tiếp tục pollStatus để lấy trạng thái cuối cùng từ server
+        }
+      }
+      pollStatus();
+    };
+    verifyAndPoll();
     return () => clearTimeout(timerRef.current);
   }, []);
 
@@ -71,109 +81,161 @@ export default function PaymentReturnPage() {
 
   const config = {
     success: {
-      icon: <FiCheckCircle size={58} className="text-emerald-500" />,
-      title: '🎉 Thanh Toán Thành Công!',
-      subtitle: `Bạn đã mở khóa ${payment?.credits_purchased || 5} lượt AI Trip Generator VIP`,
-      boxBg: 'bg-emerald-50/80 border-emerald-200/80'
+      accentBar: 'from-emerald-400 via-teal-500 to-cyan-500',
+      iconWrap: 'bg-emerald-100 text-emerald-600 ring-8 ring-emerald-50',
+      icon: <FiCheckCircle size={36} />,
+      badge: 'Hoàn tất • VNPay',
+      badgeClass: 'bg-emerald-100 text-emerald-700',
+      title: 'Thanh Toán Thành Công',
+      subtitle: `Tài khoản của bạn đã được cộng thêm ${payment?.credits_purchased || 5} lượt AI Trip Generator VIP.`,
+      boxBg: 'bg-gradient-to-b from-emerald-50/70 to-white border-emerald-100'
     },
     failed: {
-      icon: <FiXCircle size={58} className="text-red-500" />,
-      title: '❌ Thanh Toán Thất Bại',
-      subtitle: 'Giao dịch không thành công hoặc bị hủy. Bạn không bị trừ tiền.',
-      boxBg: 'bg-red-50/80 border-red-200/80'
+      accentBar: 'from-rose-400 to-red-500',
+      iconWrap: 'bg-red-100 text-red-600 ring-8 ring-red-50',
+      icon: <FiXCircle size={36} />,
+      badge: 'Không thành công',
+      badgeClass: 'bg-red-100 text-red-700',
+      title: 'Thanh Toán Thất Bại',
+      subtitle: 'Giao dịch không thành công hoặc đã bị hủy. Tài khoản của bạn không bị trừ tiền.',
+      boxBg: 'bg-gradient-to-b from-red-50/70 to-white border-red-100'
     },
     expired: {
-      icon: <FiClock size={58} className="text-amber-500" />,
-      title: '⏱️ Giao Dịch Hết Hạn',
+      accentBar: 'from-amber-400 to-orange-500',
+      iconWrap: 'bg-amber-100 text-amber-600 ring-8 ring-amber-50',
+      icon: <FiClock size={36} />,
+      badge: 'Hết hạn',
+      badgeClass: 'bg-amber-100 text-amber-700',
+      title: 'Giao Dịch Hết Hạn',
       subtitle: 'Phiên thanh toán đã quá 15 phút. Vui lòng thực hiện lại giao dịch mới.',
-      boxBg: 'bg-amber-50/80 border-amber-200/80'
+      boxBg: 'bg-gradient-to-b from-amber-50/70 to-white border-amber-100'
     },
     polling_timeout: {
-      icon: <FiRefreshCw size={58} className="text-blue-500 animate-spin" />,
-      title: '⌛ Đang Xử Lý Giao Dịch...',
-      subtitle: 'Hệ thống đang xác nhận dữ liệu từ VNPay. Vui lòng tải lại trang sau vài phút.',
-      boxBg: 'bg-blue-50/80 border-blue-200/80'
+      accentBar: 'from-blue-400 via-indigo-500 to-sky-500',
+      iconWrap: 'bg-blue-100 text-blue-600 ring-8 ring-blue-50',
+      icon: <FiRefreshCw size={32} className="animate-spin" />,
+      badge: 'Đang đồng bộ VNPay',
+      badgeClass: 'bg-blue-100 text-blue-700',
+      title: 'Đang Xử Lý Giao Dịch',
+      subtitle: 'Hệ thống đang xác nhận dữ liệu thanh toán từ VNPay. Vui lòng đợi vài giây rồi tải lại trang.',
+      boxBg: 'bg-gradient-to-b from-blue-50/70 to-white border-blue-100'
     },
     error: {
-      icon: <FiXCircle size={58} className="text-red-500" />,
+      accentBar: 'from-rose-400 to-red-500',
+      iconWrap: 'bg-red-100 text-red-600 ring-8 ring-red-50',
+      icon: <FiXCircle size={36} />,
+      badge: 'Lỗi xác thực',
+      badgeClass: 'bg-red-100 text-red-700',
       title: 'Có Lỗi Xảy Ra',
-      subtitle: error === 'invalid_signature' ? 'Chữ ký chữ ký VNPay không hợp lệ.' : 'Không tìm thấy thông tin giao dịch.',
-      boxBg: 'bg-red-50/80 border-red-200/80'
+      subtitle: error === 'invalid_signature' ? 'Chữ ký VNPay không hợp lệ.' : 'Không tìm thấy thông tin giao dịch.',
+      boxBg: 'bg-gradient-to-b from-red-50/70 to-white border-red-100'
     },
   };
 
   const currentConfig = config[status];
 
   return (
-    <div className="min-h-screen pt-24 pb-16 flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-slate-50 via-sky-50/50 to-blue-50/40 text-slate-800">
-      <div className="w-full max-w-lg">
+    <div className="min-h-screen pt-24 pb-16 flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-slate-50 via-sky-50/40 to-indigo-50/40 text-slate-800">
+      <div className="w-full max-w-md">
         {status === 'polling' ? (
-          <div className="bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-xl shadow-slate-200/60 text-center space-y-4">
-            <div className="w-16 h-16 mx-auto border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
-            <h2 className="text-xl font-bold text-slate-900">Đang xác nhận giao dịch...</h2>
-            <p className="text-slate-500 text-sm">Vui lòng chờ trong giây lát...</p>
+          <div className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xl shadow-slate-200/60">
+            <div className="h-1.5 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-sky-400" />
+            <div className="p-8 sm:p-10 text-center space-y-5">
+              <div className="w-16 h-16 mx-auto rounded-full bg-blue-50 ring-8 ring-blue-50/60 flex items-center justify-center">
+                <div className="w-9 h-9 border-[3px] border-blue-200 border-t-blue-600 rounded-full animate-spin" />
+              </div>
+              <div className="space-y-2">
+                <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-600">
+                  Đang xác thực thanh toán
+                </span>
+                <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">Đang Xử Lý Giao Dịch</h2>
+                <p className="text-slate-500 text-sm leading-relaxed">
+                  Hệ thống đang đối chiếu kết quả từ VNPay và cập nhật lượt AI VIP cho bạn...
+                </p>
+              </div>
+            </div>
           </div>
         ) : currentConfig ? (
-          <div className="bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-xl shadow-slate-200/60 text-center space-y-6">
-            
-            {/* Header Icon & Status Box */}
-            <div className={`p-6 rounded-2xl border ${currentConfig.boxBg} space-y-3`}>
-              <div className="flex justify-center">{currentConfig.icon}</div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">{currentConfig.title}</h1>
-              <p className="text-slate-600 text-sm leading-relaxed">{currentConfig.subtitle}</p>
-            </div>
+          <div className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xl shadow-slate-200/60">
+            <div className={`h-1.5 w-full bg-gradient-to-r ${currentConfig.accentBar}`} />
+            <div className="p-7 sm:p-9 text-center space-y-6">
+              {/* Status Header */}
+              <div className={`p-6 rounded-2xl border ${currentConfig.boxBg} flex flex-col items-center gap-3`}>
+                <div className={`w-16 h-16 rounded-full flex items-center justify-center ${currentConfig.iconWrap}`}>
+                  {currentConfig.icon}
+                </div>
+                <span className={`px-3 py-1 rounded-full text-xs font-bold ${currentConfig.badgeClass}`}>
+                  {currentConfig.badge}
+                </span>
+                <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">{currentConfig.title}</h1>
+                <p className="text-slate-600 text-sm leading-relaxed max-w-sm">{currentConfig.subtitle}</p>
+              </div>
 
-            {/* Payment Details Box */}
-            {payment && (
-              <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200/80 space-y-3 text-sm">
-                <div className="flex justify-between items-center text-slate-600">
-                  <span>Mã giao dịch:</span>
-                  <span className="font-mono font-bold text-slate-800 bg-slate-200/70 px-2.5 py-1 rounded-lg text-xs">{payment.txn_ref}</span>
-                </div>
-                <div className="flex justify-between items-center text-slate-600">
-                  <span>Số tiền thanh toán:</span>
-                  <span className="font-extrabold text-slate-900 text-base">{payment.amount?.toLocaleString('vi-VN')} VNĐ</span>
-                </div>
-                {status === 'success' && (
-                  <div className="flex justify-between items-center text-slate-600 border-t border-slate-200/70 pt-2.5">
-                    <span>Lượt AI nhận được:</span>
-                    <span className="font-extrabold text-emerald-600 flex items-center gap-1 text-base">
-                      <FiZap size={15} /> +{payment.credits_purchased} lượt VIP
+              {/* Payment Details Receipt */}
+              {payment && (
+                <div className="bg-slate-50/90 rounded-2xl p-5 border border-slate-200/70 divide-y divide-slate-200/70 text-sm">
+                  <div className="flex justify-between items-center pb-3">
+                    <span className="text-slate-500 font-medium">Mã giao dịch</span>
+                    <span className="font-mono font-bold text-slate-800 bg-white border border-slate-200 px-2.5 py-1 rounded-lg text-xs shadow-2xs">
+                      {payment.txn_ref}
                     </span>
                   </div>
-                )}
-              </div>
-            )}
-
-            {/* Action Buttons */}
-            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-              {status === 'success' ? (
-                <Link
-                  to="/trips/ai"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-bold text-white transition-all no-underline shadow-lg shadow-blue-500/25 hover:scale-[1.02] active:scale-[0.98]"
-                  style={{ background: 'linear-gradient(135deg, #2563eb, #4f46e5)' }}
-                >
-                  <FiZap size={16} />
-                  Tạo lịch trình AI ngay <FiArrowRight size={15} />
-                </Link>
-              ) : (
-                <Link
-                  to="/trips/ai"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-bold text-white transition-all no-underline shadow-lg shadow-blue-500/25 hover:scale-[1.02] active:scale-[0.98]"
-                  style={{ background: 'linear-gradient(135deg, #2563eb, #4f46e5)' }}
-                >
-                  Thử lại giao dịch
-                </Link>
+                  <div className="flex justify-between items-center py-3">
+                    <span className="text-slate-500 font-medium">Số tiền thanh toán</span>
+                    <span className="font-extrabold text-slate-900 text-base">
+                      {payment.amount?.toLocaleString('vi-VN')} VNĐ
+                    </span>
+                  </div>
+                  {status === 'success' && (
+                    <div className="flex justify-between items-center pt-3">
+                      <span className="text-slate-500 font-medium">Lượt AI nhận được</span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-700 font-extrabold text-sm">
+                        <FiZap size={14} /> +{payment.credits_purchased} lượt VIP
+                      </span>
+                    </div>
+                  )}
+                </div>
               )}
 
-              <Link
-                to="/"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 transition-all border border-slate-200 no-underline"
-              >
-                <FiHome size={15} /> Về trang chủ
-              </Link>
-            </div>
+              {/* Action Buttons */}
+              <div className="flex flex-col sm:flex-row gap-3 justify-center pt-1">
+                {status === 'success' ? (
+                  <Link
+                    to="/trips/ai"
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-bold text-white transition-all no-underline shadow-lg shadow-blue-500/25 hover:brightness-105 active:scale-[0.98]"
+                    style={{ background: 'linear-gradient(135deg, #2563eb, #4f46e5)' }}
+                  >
+                    <FiZap size={16} />
+                    Tạo lịch trình AI ngay <FiArrowRight size={15} />
+                  </Link>
+                ) : status === 'polling_timeout' ? (
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-bold text-white transition-all border-none cursor-pointer shadow-lg shadow-blue-500/25 hover:brightness-105 active:scale-[0.98]"
+                    style={{ background: 'linear-gradient(135deg, #2563eb, #4f46e5)' }}
+                  >
+                    <FiRefreshCw size={15} />
+                    Kiểm tra lại ngay
+                  </button>
+                ) : (
+                  <Link
+                    to="/trips/ai"
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-bold text-white transition-all no-underline shadow-lg shadow-blue-500/25 hover:brightness-105 active:scale-[0.98]"
+                    style={{ background: 'linear-gradient(135deg, #2563eb, #4f46e5)' }}
+                  >
+                    Thử lại giao dịch
+                  </Link>
+                )}
 
+                <Link
+                  to="/"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 transition-all border border-slate-200 no-underline"
+                >
+                  <FiHome size={15} /> Về trang chủ
+                </Link>
+              </div>
+            </div>
           </div>
         ) : null}
       </div>

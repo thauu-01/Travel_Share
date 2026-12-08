@@ -142,6 +142,7 @@ function AppContent() {
         <Route path="/search" element={<SearchPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/payment/return" element={<PaymentReturnPage />} />
+        <Route path="/payment/vnpay-return" element={<PaymentReturnPage />} />
 
         {/* Admin routes */}
         <Route path="/admin" element={<AdminLayout />}>

@@ -88,6 +88,7 @@ API.interceptors.response.use(
 
 export const authAPI = {
   login: (data) => API.post('/auth/login', data),
+  sendRegisterOtp: (data) => API.post('/auth/register/send-otp', data),
   register: (data) => API.post('/auth/register', data),
   refresh: () => API.post('/auth/refresh'),
   logout: () => API.post('/auth/logout'),
@@ -138,6 +139,7 @@ export const tripAPI = {
 
 export const paymentAPI = {
   createPaymentUrl: (packageId = 'ai_5credits') => API.post('/payment/vnpay-create', { packageId }),
+  verifyReturn: (queryString) => API.get(`/payment/vnpay-return?${queryString}`),
   getStatus: (txn_ref) => API.get(`/payment/status/${txn_ref}`),
 };
 
