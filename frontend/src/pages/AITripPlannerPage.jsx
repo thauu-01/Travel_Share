@@ -121,14 +121,50 @@ export default function AITripPlannerPage() {
 
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = reader.result;
-      const base64 = String(dataUrl).split(',')[1] || '';
-      setVisionImage({
-        base64,
-        mediaType: file.type,
-        preview: dataUrl,
-        name: file.name
-      });
+      const dataUrl = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1600;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+          const base64 = jpegDataUrl.split(',')[1] || '';
+          setVisionImage({
+            base64,
+            mediaType: 'image/jpeg',
+            preview: jpegDataUrl,
+            name: file.name
+          });
+        } catch {
+          const base64 = dataUrl.split(',')[1] || '';
+          setVisionImage({
+            base64,
+            mediaType: file.type,
+            preview: dataUrl,
+            name: file.name
+          });
+        }
+      };
+      img.onerror = () => {
+        const base64 = dataUrl.split(',')[1] || '';
+        setVisionImage({
+          base64,
+          mediaType: file.type,
+          preview: dataUrl,
+          name: file.name
+        });
+      };
+      img.src = dataUrl;
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -210,7 +246,7 @@ export default function AITripPlannerPage() {
           <div className="relative z-10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
             <div>
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/20 border border-white/30 text-white text-xs font-bold mb-3 backdrop-blur-md shadow-sm">
-                <FiZap size={13} className="text-amber-300" /> Sức Mạnh Amazon Bedrock Claude Haiku + RAG
+                <FiZap size={13} className="text-amber-300" /> Sức Mạnh AWS AI (Rekognition + Location + S3 RAG)
               </div>
               <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight drop-shadow-md">
                 ✨ Trợ Lý AI Tạo Lịch Trình Du Lịch
@@ -267,7 +303,7 @@ export default function AITripPlannerPage() {
         {/* Main Form Container */}
         <div className="space-y-8">
 
-          {/* STEP 1: DESTINATION OR BEDROCK VISION */}
+          {/* STEP 1: DESTINATION OR REKOGNITION VISION */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-md shadow-slate-200/50">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div className="flex items-center gap-3">
@@ -278,7 +314,7 @@ export default function AITripPlannerPage() {
                   <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                     <FiMapPin className="text-blue-600" /> Chọn Địa Điểm Chuyến Đi
                   </h3>
-                  <p className="text-xs text-slate-500">Chọn điểm đến trực tiếp hoặc tải ảnh để Bedrock Vision nhận diện</p>
+                  <p className="text-xs text-slate-500">Chọn điểm đến trực tiếp hoặc tải ảnh để Amazon Rekognition Vision nhận diện</p>
                 </div>
               </div>
 
@@ -333,7 +369,7 @@ export default function AITripPlannerPage() {
                       <FiX size={16} />
                     </button>
                     <div className="px-4 py-2 text-xs font-semibold text-purple-800 bg-purple-50 border-t border-purple-100 truncate">
-                      📸 {visionImage.name} — Sẵn sàng phân tích bằng Bedrock Vision
+                      📸 {visionImage.name} — Sẵn sàng phân tích bằng Amazon Rekognition Vision
                     </div>
                   </div>
                 ) : (
@@ -346,7 +382,7 @@ export default function AITripPlannerPage() {
                       Tải lên ảnh địa danh du lịch (VD: Cầu Vàng, Hồ Xuân Hương, Phố cổ...)
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                      Amazon Bedrock Multimodal sẽ tự động nhận diện địa điểm trong ảnh và lập lịch trình chi tiết
+                      Amazon Rekognition sẽ tự động nhận diện địa điểm trong ảnh và lập lịch trình chi tiết
                     </p>
                   </div>
                 )}
@@ -405,7 +441,7 @@ export default function AITripPlannerPage() {
                   </select>
                 </div>
 
-                {/* Bedrock Knowledge Base (RAG) Live Facts Preview */}
+                {/* Amazon S3 RAG Live Facts Preview */}
                 {(ragLoading || ragPreview) && (
                   <div className="mt-5 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/70 to-teal-50/50 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -415,7 +451,7 @@ export default function AITripPlannerPage() {
                         </span>
                         <div>
                           <div className="text-xs font-extrabold text-emerald-950">
-                            Cẩm nang Thực tế từ Bedrock Knowledge Base (RAG)
+                            Cẩm nang Thực tế từ Amazon S3 (RAG)
                           </div>
                           <div className="text-[11px] text-emerald-700">
                             Dữ liệu tham khảo giá vé, giờ mở cửa & ẩm thực được nhúng tự động vào AI
@@ -423,7 +459,7 @@ export default function AITripPlannerPage() {
                         </div>
                       </div>
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white border border-emerald-200 text-emerald-700">
-                        {ragPreview?.isMock ? 'Local RAG Store' : 'AWS Bedrock KB'}
+                        {ragPreview?.isMock ? 'Local RAG Store' : 'Amazon S3 RAG'}
                       </span>
                     </div>
 
@@ -618,7 +654,7 @@ export default function AITripPlannerPage() {
                   {loading ? (
                     <>
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Bedrock AI Đang Tạo Lịch Trình... (vui lòng chờ 5-10s)
+                      AWS AI Đang Tạo Lịch Trình... (vui lòng chờ 5-10s)
                     </>
                   ) : (
                     <>

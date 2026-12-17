@@ -33,22 +33,19 @@ const SENTIMENT_META = {
 export default function ReviewInsights({
   postId,
   commentCount = 0,
-  initialInsights = null,
   isAuthenticated = false
 }) {
-  const [insights, setInsights] = useState(
-    initialInsights?.sentiment ? initialInsights : null
-  );
+  const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translatedInsights, setTranslatedInsights] = useState(null);
   const [showTranslated, setShowTranslated] = useState(false);
 
   useEffect(() => {
-    setInsights(initialInsights?.sentiment ? initialInsights : null);
+    setInsights(null);
     setTranslatedInsights(null);
     setShowTranslated(false);
-  }, [postId, initialInsights?.analyzedAt]);
+  }, [postId]);
 
   const handleAnalyze = async () => {
     if (!isAuthenticated) {
@@ -150,7 +147,7 @@ export default function ReviewInsights({
                 {meta.emoji} {meta.label}
               </span>
               <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
-                {insights.isMock ? 'Bedrock Mock' : 'Amazon Bedrock'}
+                {insights.isMock ? 'Comprehend Mock' : 'Amazon Comprehend'}
               </span>
             </div>
 

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
-import { userAPI } from '../services/api';
+import { userAPI, postAPI } from '../services/api';
 import PostCard from '../components/PostCard';
 import toast from 'react-hot-toast';
 import { FiEdit2, FiCamera, FiImage, FiHeart } from 'react-icons/fi';
@@ -88,11 +88,12 @@ export default function ProfilePage() {
   const handleDeletePost = async (postId) => {
     if (!confirm('Bạn có chắc muốn xóa bài viết này?')) return;
     try {
-      await userAPI.deletePost(postId); // Assuming delete post API
-      setPosts(posts.filter(p => p.id !== postId));
+      await postAPI.delete(postId);
+      setPosts((prev) => prev.filter((p) => String(p.id || p._id) !== String(postId)));
+      setProfile((prev) => (prev ? { ...prev, postCount: Math.max(0, (prev.postCount || 1) - 1) } : prev));
       toast.success('Xóa bài viết thành công');
     } catch (err) {
-      toast.error('Lỗi khi xóa bài viết');
+      toast.error(err.response?.data?.message || 'Lỗi khi xóa bài viết');
     }
   };
 
