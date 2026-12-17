@@ -593,6 +593,25 @@ Resources:
                 Action:
                   - translate:TranslateText
                 Resource: '*'
+        - PolicyName: RekognitionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - rekognition:DetectLabels
+                  - rekognition:DetectModerationLabels
+                  - rekognition:DetectText
+                Resource: '*'
+        - PolicyName: ComprehendAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - comprehend:DetectSentiment
+                  - comprehend:DetectKeyPhrases
+                Resource: '*'
         - PolicyName: CloudWatchMetricsAccess
           PolicyDocument:
             Version: '2012-10-17'
@@ -698,6 +717,8 @@ Resources:
               Value: !Sub '${BackendPort}'
             - Name: AWS_REGION
               Value: !Ref AWS::Region
+            - Name: AI_PROVIDER
+              Value: aws-native
             - Name: S3_MEDIA_BUCKET
               Value: !Ref MediaBucket
             - Name: S3_RAG_BUCKET
