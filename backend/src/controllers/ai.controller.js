@@ -12,7 +12,7 @@ import ApiError from '../utils/apiError.js';
 export const visualTripPlanner = async (req, res, next) => {
   try {
     const trip = await tripService.generateVisualAITrip(req.user.id, req.body);
-    return ApiResponse.success(res, trip, 'Lịch trình đa phương tiện đã được tạo bởi Bedrock AI');
+    return ApiResponse.success(res, trip, 'Lịch trình đa phương tiện đã được tạo bởi AWS AI');
   } catch (err) {
     next(err);
   }

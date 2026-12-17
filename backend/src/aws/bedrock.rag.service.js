@@ -1,8 +1,156 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { S3Client, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { BedrockAgentRuntimeClient, RetrieveAndGenerateCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import { isAWSEnabled, awsConfig } from './aws.config.js';
+
+const RAG_STOP_WORDS = new Set([
+  'cam', 'nang', 'du', 'lich', 'gia', 've', 'gio', 'mo', 'cua', 'dac', 'san',
+  'tai', 'nhan', 'dien', 'dia', 'danh', 'trong', 'anh', 'va', 'lap', 'trinh',
+  'chi', 'tiet', 'kem', 'thuc', 'te', 'travelshare', 'thong', 'tin', 'diem', 'den'
+]);
+
+const S3_RAG_PREFIX = 'travel-guides/';
+const S3_CACHE_TTL_MS = 10 * 60 * 1000;
+const s3ContentCache = new Map();
+
+export function clearS3RagCache() {
+  s3ContentCache.clear();
+}
+
+async function bodyToUtf8(body) {
+  if (!body) return '';
+  if (typeof body === 'string') return body;
+  if (Buffer.isBuffer(body)) return body.toString('utf8');
+  if (typeof body.transformToString === 'function') {
+    return await body.transformToString('utf8');
+  }
+  const chunks = [];
+  for await (const chunk of body) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function getGuideMetaByFile(fileName = '') {
+  const found = RAG_GUIDES.find((g) => g.file.toLowerCase() === String(fileName).toLowerCase());
+  if (found) return found;
+  const base = String(fileName).replace(/\.md$/i, '').replace(/[-_]+/g, ' ').trim();
+  const title = base ? base.charAt(0).toUpperCase() + base.slice(1) : fileName;
+  return { file: fileName, title, primary: [normalizeVi(base)], keywords: [] };
+}
+
+async function fetchS3Markdown(s3Client, bucket, key) {
+  const cacheKey = `${bucket}/${key}`;
+  const cached = s3ContentCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.content;
+  }
+
+  const res = await s3Client.send(
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: key
+    })
+  );
+  const content = (await bodyToUtf8(res?.Body)).trim();
+  s3ContentCache.set(cacheKey, {
+    content,
+    expiresAt: Date.now() + S3_CACHE_TTL_MS
+  });
+  return content;
+}
+
+async function readS3RagKnowledge(query = '', deps = {}) {
+  const bucket = deps.bucket || awsConfig.s3RagBucket;
+  const s3Client = deps.s3Client || new S3Client({ region: awsConfig.region });
+  const normQuery = normalizeVi(query);
+  const matched = findBestMatchingGuide(normQuery);
+
+  // 1. Direct city match -> fetch exact markdown guide from S3 RAGKnowledgeBucket
+  if (matched) {
+    const key = `${S3_RAG_PREFIX}${matched.file}`;
+    const content = await fetchS3Markdown(s3Client, bucket, key);
+    const highlights = extractHighlights(content, normQuery);
+    return {
+      text: content,
+      highlights,
+      sources: [
+        {
+          title: `Cẩm nang ${matched.title}`,
+          file: matched.file,
+          location: `s3://${bucket}/${key}`,
+          excerpt: highlights[0] || content.slice(0, 180)
+        }
+      ],
+      provider: 'amazon-s3-rag',
+      isMock: false
+    };
+  }
+
+  // 2. General query -> list travel-guides/*.md in S3 and score by token overlap
+  const listRes = await s3Client.send(
+    new ListObjectsV2Command({
+      Bucket: bucket,
+      Prefix: S3_RAG_PREFIX
+    })
+  );
+
+  const mdKeys = (listRes?.Contents || [])
+    .map((obj) => obj?.Key)
+    .filter((k) => typeof k === 'string' && k.toLowerCase().endsWith('.md'));
+
+  const queryTokens = normQuery
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2 && !RAG_STOP_WORDS.has(t));
+  let bestDoc = null;
+  let bestScore = 0;
+
+  if (queryTokens.length > 0) {
+    for (const key of mdKeys.slice(0, 20)) {
+      try {
+        const content = await fetchS3Markdown(s3Client, bucket, key);
+        const normContent = normalizeVi(content);
+        const score = queryTokens.reduce((acc, tok) => acc + (normContent.includes(tok) ? 1 : 0), 0);
+        if (score > bestScore) {
+          bestScore = score;
+          bestDoc = { key, content };
+        }
+      } catch {
+        // skip unreadable object
+      }
+    }
+  }
+
+  if (bestDoc && bestScore > 0) {
+    const fileName = bestDoc.key.replace(S3_RAG_PREFIX, '');
+    const meta = getGuideMetaByFile(fileName);
+    const highlights = extractHighlights(bestDoc.content, normQuery);
+    return {
+      text: bestDoc.content,
+      highlights,
+      sources: [
+        {
+          title: `Cẩm nang ${meta.title}`,
+          file: fileName,
+          location: `s3://${bucket}/${bestDoc.key}`,
+          excerpt: highlights[0] || bestDoc.content.slice(0, 180)
+        }
+      ],
+      provider: 'amazon-s3-rag',
+      isMock: false
+    };
+  }
+
+  return {
+    text: FALLBACK_MOCK_RAG,
+    highlights: extractHighlights(FALLBACK_MOCK_RAG),
+    sources: [],
+    provider: 'amazon-s3-rag',
+    isMock: false
+  };
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,23 +267,55 @@ async function readLocalRagKnowledge(query = '') {
 }
 
 /**
- * List available curated Vietnamese travel guides in the Knowledge Base.
+ * List available curated Vietnamese travel guides from Amazon S3 (RAGKnowledgeBucket)
+ * or static local manifest when running in mock mode.
  */
-export async function listRagGuides() {
+export async function listRagGuides(deps = {}) {
+  const bucket = deps.bucket || awsConfig.s3RagBucket;
+  if (isAWSEnabled() || deps.s3Client) {
+    try {
+      const s3Client = deps.s3Client || new S3Client({ region: awsConfig.region });
+      const res = await s3Client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: S3_RAG_PREFIX
+        })
+      );
+      const s3Guides = (res?.Contents || [])
+        .map((obj) => obj?.Key)
+        .filter((k) => typeof k === 'string' && k.toLowerCase().endsWith('.md'))
+        .map((key) => {
+          const file = key.replace(S3_RAG_PREFIX, '');
+          const meta = getGuideMetaByFile(file);
+          return {
+            title: meta.title,
+            file,
+            s3Uri: `s3://${bucket}/${key}`
+          };
+        });
+      if (s3Guides.length > 0) {
+        return s3Guides;
+      }
+    } catch (err) {
+      console.warn('[S3 RAG] ListObjectsV2 failed, using static manifest:', err.message);
+    }
+  }
+
   return RAG_GUIDES.map((g) => ({
     title: g.title,
     file: g.file,
-    s3Uri: `s3://${awsConfig.s3RagBucket}/travel-guides/${g.file}`
+    s3Uri: `s3://${bucket}/travel-guides/${g.file}`
   }));
 }
 
 /**
- * Query Amazon Bedrock Knowledge Base (RAG) for factual travel guide context.
- * Falls back to reading curated local Markdown guides under aws/rag-data/ when running locally.
+ * Retrieve grounded Vietnamese travel guide context directly from Amazon S3
+ * (`RAGKnowledgeBucket/travel-guides/*.md`) on ECS (avoiding Bedrock Knowledge Base
+ * / OpenSearch costs & quota limits), with local fallback when AWS is disabled.
  */
-export async function retrieveAndGenerate(query) {
-  if (!isAWSEnabled() || !awsConfig.bedrockKnowledgeBaseId) {
-    console.info('[Bedrock RAG Mock] Querying local curated travel guides:', query);
+export async function retrieveAndGenerate(query, deps = {}) {
+  if (!isAWSEnabled() && !deps.s3Client) {
+    console.info('[S3 RAG Mock] Querying local curated travel guides:', query);
     const localResult = await readLocalRagKnowledge(query);
     return {
       ...localResult,
@@ -143,42 +323,66 @@ export async function retrieveAndGenerate(query) {
     };
   }
 
-  const client = new BedrockAgentRuntimeClient({ region: awsConfig.region });
-  const modelArn =
-    awsConfig.bedrockRagModelArn ||
-    `arn:aws:bedrock:${awsConfig.region}::foundation-model/${awsConfig.bedrockJsonModelId.replace(/^global\./, '')}`;
+  // Optional Bedrock Knowledge Base path only when explicitly forced via AI_PROVIDER=bedrock
+  if (awsConfig.aiProvider === 'bedrock' && awsConfig.bedrockKnowledgeBaseId && !deps.s3Client) {
+    try {
+      const client = new BedrockAgentRuntimeClient({ region: awsConfig.region });
+      const modelArn =
+        awsConfig.bedrockRagModelArn ||
+        `arn:aws:bedrock:${awsConfig.region}::foundation-model/${awsConfig.bedrockJsonModelId.replace(/^global\./, '')}`;
 
-  const command = new RetrieveAndGenerateCommand({
-    input: { text: query },
-    retrieveAndGenerateConfiguration: {
-      type: 'KNOWLEDGE_BASE',
-      knowledgeBaseConfiguration: {
-        knowledgeBaseId: awsConfig.bedrockKnowledgeBaseId,
-        modelArn
-      }
+      const command = new RetrieveAndGenerateCommand({
+        input: { text: query },
+        retrieveAndGenerateConfiguration: {
+          type: 'KNOWLEDGE_BASE',
+          knowledgeBaseConfiguration: {
+            knowledgeBaseId: awsConfig.bedrockKnowledgeBaseId,
+            modelArn
+          }
+        }
+      });
+
+      const response = await client.send(command);
+      const text = response?.output?.text || '';
+      const citations = response?.citations || [];
+      const sources = citations.flatMap((c) =>
+        (c.retrievedReferences || []).map((ref) => ({
+          location: ref?.location?.s3Location?.uri || '',
+          excerpt: ref?.content?.text?.slice(0, 180) || ''
+        }))
+      );
+
+      return {
+        text,
+        highlights: extractHighlights(text),
+        sources,
+        citations,
+        provider: 'bedrock-kb',
+        isMock: false
+      };
+    } catch (err) {
+      console.warn('[Bedrock RAG] Failed, falling back to direct Amazon S3 RAG:', err.message);
     }
-  });
+  }
 
-  const response = await client.send(command);
-  const text = response?.output?.text || '';
-  const citations = response?.citations || [];
-  const sources = citations.flatMap((c) =>
-    (c.retrievedReferences || []).map((ref) => ({
-      location: ref?.location?.s3Location?.uri || '',
-      excerpt: ref?.content?.text?.slice(0, 180) || ''
-    }))
-  );
-
-  return {
-    text,
-    highlights: extractHighlights(text),
-    sources,
-    citations,
-    isMock: false
-  };
+  try {
+    return await readS3RagKnowledge(query, deps);
+  } catch (err) {
+    console.warn('[S3 RAG] Direct S3 read failed, falling back to local guides:', {
+      bucket: awsConfig.s3RagBucket,
+      query,
+      error: err?.name || err?.message
+    });
+    const localResult = await readLocalRagKnowledge(query);
+    return {
+      ...localResult,
+      isMock: true
+    };
+  }
 }
 
 export default {
   retrieveAndGenerate,
-  listRagGuides
+  listRagGuides,
+  clearS3RagCache
 };

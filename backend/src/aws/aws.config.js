@@ -90,6 +90,9 @@ export function isAWSEnabled() {
 
 export const awsConfig = {
   region: process.env.AWS_REGION || 'ap-southeast-1',
+  get aiProvider() {
+    return (process.env.AI_PROVIDER || 'aws-native').trim().toLowerCase();
+  },
   s3MediaBucket: process.env.S3_MEDIA_BUCKET || 'travelshare-media-vault-local',
   s3RagBucket: process.env.S3_RAG_BUCKET || 'travelshare-rag-knowledge-local',
   cloudfrontDomain: process.env.CLOUDFRONT_DOMAIN || '',

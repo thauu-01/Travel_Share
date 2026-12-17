@@ -262,13 +262,17 @@ ${ragContext ? `\nDữ liệu tham khảo thực tế từ cẩm nang TravelShar
     let replyJson = null;
     let aiProvider = null;
 
-    // Priority 1: Amazon Bedrock (Claude Haiku / Local Mock)
+    // Priority 1: AWS-native AI (S3 RAG + MongoDB Places + Amazon Location) / Bedrock
     try {
-      const bedrockText = await invokeBedrockText(prompt);
+      const bedrockText = await invokeBedrockText(prompt, {
+        destination,
+        duration,
+        ragText: ragContext
+      });
       replyJson = cleanAndParseAIJson(bedrockText);
-      aiProvider = 'bedrock';
+      aiProvider = replyJson?.provider || 'aws-native';
     } catch (err) {
-      console.warn('Bedrock AI failed, trying Gemini fallback:', err.message);
+      console.warn('AWS AI failed, trying Gemini fallback:', err.message);
     }
 
     // Priority 2: Google Gemini fallback
@@ -349,18 +353,9 @@ ${ragContext ? `\nDữ liệu tham khảo thực tế từ cẩm nang TravelShar
     }
 
     const daysCount = parseInt(total_days || duration || 3, 10);
-    let ragContext = '';
-    try {
-      const ragResult = await retrieveAndGenerate(`Cẩm nang du lịch: ${userPrompt}`);
-      ragContext = ragResult?.text || '';
-    } catch (err) {
-      console.warn('[Bedrock RAG] Vision enrichment skipped:', err.message);
-    }
-
     const prompt = `Bạn là trợ lý du lịch thông minh TravelShare.
 Hãy phân tích hình ảnh, nhận diện địa danh tại Việt Nam trong ảnh.
 Kết hợp yêu cầu của người dùng: "${userPrompt}"${style ? ` | Phong cách: ${style}` : ''}${budget ? ` | Ngân sách: ${budget}` : ''} để lập lịch trình chi tiết trong ${daysCount} ngày.
-${ragContext ? `\nTham khảo cẩm nang thực tế:\n"""\n${ragContext}\n"""` : ''}
 
 Trả về DUY NHẤT JSON hợp lệ theo cấu trúc:
 {
@@ -380,10 +375,13 @@ Trả về DUY NHẤT JSON hợp lệ theo cấu trúc:
 
     let replyJson = null;
     try {
-      const rawText = await invokeBedrockMultimodal(imageBase64, mediaType, prompt);
+      const rawText = await invokeBedrockMultimodal(imageBase64, mediaType, prompt, {
+        userPrompt,
+        duration: daysCount
+      });
       replyJson = cleanAndParseAIJson(rawText);
     } catch (err) {
-      console.error('Bedrock Visual Trip Planner error:', err.message);
+      console.error('AWS Visual Trip Planner error:', err.message);
       throw ApiError.internal('Không thể phân tích ảnh để tạo lịch trình lúc này.');
     }
 

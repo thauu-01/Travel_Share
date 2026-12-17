@@ -1,4 +1,9 @@
-import { RekognitionClient, DetectLabelsCommand, DetectModerationLabelsCommand } from '@aws-sdk/client-rekognition';
+import {
+  RekognitionClient,
+  DetectLabelsCommand,
+  DetectModerationLabelsCommand,
+  DetectTextCommand
+} from '@aws-sdk/client-rekognition';
 import { isAWSEnabled, awsConfig } from './aws.config.js';
 
 const KEYWORD_TAG_RULES = [
@@ -86,6 +91,73 @@ export async function detectImageLabels(bucket, key) {
   };
 }
 
+/**
+ * Analyze raw base64 image bytes with Amazon Rekognition DetectLabels + DetectText
+ * for Visual Trip Planner landmark/scene recognition (supports JPEG/PNG).
+ */
+export async function analyzeImageBytes(imageBase64, deps = {}) {
+  const cleanBase64 = String(imageBase64 || '').replace(/^data:image\/[\w.+-]+;base64,/i, '').trim();
+  if (!cleanBase64) {
+    return { labels: [], detectedTexts: [], isMock: !isAWSEnabled() };
+  }
+
+  if (!isAWSEnabled() && !deps.rekognitionClient) {
+    console.info('[Rekognition Mock] Analyzing uploaded image bytes locally');
+    return {
+      labels: ['Travel', 'Landscape', 'Nature', 'Outdoors'],
+      detectedTexts: [],
+      isMock: true
+    };
+  }
+
+  const imageBytes = Buffer.from(cleanBase64, 'base64');
+  const client = deps.rekognitionClient || new RekognitionClient({ region: awsConfig.region });
+
+  const [labelRes, textRes] = await Promise.all([
+    client
+      .send(
+        new DetectLabelsCommand({
+          Image: { Bytes: imageBytes },
+          MaxLabels: 12,
+          MinConfidence: 70
+        })
+      )
+      .catch((err) => {
+        console.warn('[Rekognition] DetectLabels on bytes failed:', err.message);
+        return { Labels: [] };
+      }),
+    client
+      .send(
+        new DetectTextCommand({
+          Image: { Bytes: imageBytes }
+        })
+      )
+      .catch((err) => {
+        console.warn('[Rekognition] DetectText on bytes failed:', err.message);
+        return { TextDetections: [] };
+      })
+  ]);
+
+  const labels = [...new Set((labelRes?.Labels || []).map((l) => l?.Name).filter(Boolean))];
+  const detectedTexts = [
+    ...new Set(
+      (textRes?.TextDetections || [])
+        .filter((t) => (t?.Type === 'LINE' || t?.Type === 'WORD') && (t?.Confidence ?? 100) >= 60 && t?.DetectedText)
+        .map((t) => String(t.DetectedText).trim())
+        .filter((txt) => txt.length >= 2)
+    )
+  ];
+
+  console.info('[Rekognition Vision] Detected:', { labels, detectedTexts });
+
+  return {
+    labels,
+    detectedTexts,
+    isMock: false
+  };
+}
+
 export default {
-  detectImageLabels
+  detectImageLabels,
+  analyzeImageBytes
 };
