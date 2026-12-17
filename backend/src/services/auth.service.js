@@ -122,7 +122,7 @@ export class AuthService {
 
     return {
       user: tokenUtil.userPublicInfo(user),
-      accessToken,
+      accessToken: newAccessToken,
       refreshToken: newRefreshToken
     };
   }

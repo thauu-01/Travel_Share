@@ -122,7 +122,20 @@ class PostRepository extends BaseRepository {
         }
       })
       .populate('images', 'id image_url is_cover s3_key labels moderation_status')
-      .populate('likes', 'user_id');
+      .populate('likes', 'user_id')
+      .populate({
+        path: 'comments',
+        match: { parent_id: null },
+        options: { sort: { created_at: -1 } },
+        populate: [
+          { path: 'user', select: 'id full_name avatar_url' },
+          {
+            path: 'replies',
+            options: { sort: { created_at: 1 } },
+            populate: { path: 'user', select: 'id full_name avatar_url' }
+          }
+        ]
+      });
   }
 
   async incrementViews(postId, userId = null) {

@@ -245,6 +245,10 @@ export class PostService {
       console.error('Error incrementing post views:', err);
     });
 
+    if (Array.isArray(post.tags) && post.tags.length > 0) {
+      post.tags = [...new Set(post.tags.map((t) => REKOGNITION_VI_MAP[String(t || '').trim().toLowerCase()] || t))];
+    }
+
     return post;
   }
 
@@ -341,6 +345,7 @@ export class PostService {
     }
 
     // Handle selective image removal
+    let imagesModified = false;
     if (images_to_remove) {
       const toRemoveList = Array.isArray(images_to_remove) ? images_to_remove : [images_to_remove];
       const urlsToRemove = toRemoveList
@@ -348,15 +353,16 @@ export class PostService {
         .filter(Boolean);
       if (urlsToRemove.length > 0) {
         await postRepository.deletePostImagesByUrls(post.id || post._id, urlsToRemove);
+        imagesModified = true;
       }
     }
 
     // Handle direct S3/mock uploaded images
     const directImages = normalizeUploadedImages(uploaded_images);
     if (directImages.length > 0) {
+      imagesModified = true;
       const rekognitionResult = await analyzeUploadedImages(directImages);
-      post.tags = [...new Set([...(post.tags || []), ...rekognitionResult.autoTags])];
-      if (!post.category_id && rekognitionResult.autoCategoryId) {
+      if (rekognitionResult.autoCategoryId && payload.category_id === undefined) {
         post.category_id = rekognitionResult.autoCategoryId;
       }
       if (rekognitionResult.isFlagged) {
@@ -378,6 +384,7 @@ export class PostService {
       }));
       await postRepository.createPostImages(newImagesData);
     } else if (files && files.length > 0) {
+      imagesModified = true;
       await postRepository.deletePostImages(post.id || post._id);
       const imagesData = files.map((file, index) => ({
         post_id: post.id || post._id,
@@ -385,6 +392,15 @@ export class PostService {
         is_cover: index === 0
       }));
       await postRepository.createPostImages(imagesData);
+    }
+
+    if (imagesModified) {
+      const currentImages = await postRepository.getPostImages(post.id || post._id);
+      const recomputedTags = [...new Set(currentImages.flatMap((img) => img.labels || []).filter(Boolean))];
+      const userTags = Array.isArray(payload.tags) ? payload.tags : [];
+      post.tags = [...new Set([...userTags, ...recomputedTags])];
+    } else if (Array.isArray(payload.tags)) {
+      post.tags = [...new Set(payload.tags)];
     }
 
     await post.save();
