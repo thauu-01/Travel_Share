@@ -180,8 +180,15 @@ class PostRepository extends BaseRepository {
     return await this.model.find({ is_hidden: { $ne: true }, status: 'published' })
       .sort({ view_count: -1, created_at: -1 })
       .limit(limit)
-      .populate('author', 'full_name')
-      .populate('place', 'name province');
+      .populate('author', 'id full_name avatar_url')
+      .populate({
+        path: 'place',
+        select: 'id name province slug category_id',
+        populate: { path: 'category', select: 'id name slug icon' }
+      })
+      .populate('trip', 'id title start_date end_date total_days is_public')
+      .populate('images', 'id image_url is_cover s3_key labels moderation_status')
+      .populate('likes', 'user_id');
   }
 
   async createPostImages(imagesData) {

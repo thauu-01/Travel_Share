@@ -1120,6 +1120,7 @@ Resources:
                 Action:
                   - rekognition:DetectLabels
                   - rekognition:DetectModerationLabels
+                  - translate:TranslateText
                 Resource: '*'
               - Effect: Allow
                 Action:

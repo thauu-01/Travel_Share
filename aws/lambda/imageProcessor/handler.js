@@ -3,6 +3,106 @@ import path from 'path';
 const THUMBNAIL_WIDTHS = [150, 600, 1200];
 let dbConnected = false;
 
+const REKOGNITION_VI_MAP = {
+  nature: 'Thiên nhiên',
+  outdoors: 'Ngoài trời',
+  scenery: 'Phong cảnh',
+  landscape: 'Cảnh quan',
+  mountain: 'Núi rừng',
+  'mountain range': 'Dãy núi',
+  peak: 'Đỉnh núi',
+  hill: 'Đồi núi',
+  hiking: 'Trekking',
+  forest: 'Rừng cây',
+  tree: 'Cây xanh',
+  vegetation: 'Thảm thực vật',
+  plant: 'Thực vật',
+  herbal: 'Thảo mộc',
+  daisy: 'Hoa cúc',
+  blossom: 'Hoa nở',
+  grass: 'Bãi cỏ',
+  path: 'Lối đi',
+  trail: 'Đường mòn',
+  summer: 'Mùa hè',
+  beach: 'Biển đảo',
+  sea: 'Biển',
+  ocean: 'Đại dương',
+  coast: 'Bờ biển',
+  shoreline: 'Bờ biển',
+  island: 'Đảo',
+  water: 'Sông nước',
+  lake: 'Hồ nước',
+  river: 'Sông nước',
+  waterfall: 'Thác nước',
+  boat: 'Du thuyền',
+  food: 'Ẩm thực',
+  cuisine: 'Ẩm thực',
+  meal: 'Món ăn',
+  dish: 'Món ăn',
+  restaurant: 'Nhà hàng',
+  cafe: 'Cà phê',
+  coffee: 'Cà phê',
+  temple: 'Chùa chiền',
+  pagoda: 'Chùa chiền',
+  architecture: 'Kiến trúc',
+  heritage: 'Di sản',
+  culture: 'Văn hóa',
+  city: 'Thành phố',
+  urban: 'Đô thị',
+  building: 'Kiến trúc',
+  street: 'Đường phố',
+  bridge: 'Cầu',
+  hotel: 'Nghỉ dưỡng',
+  resort: 'Nghỉ dưỡng',
+  sunset: 'Hoàng hôn',
+  sunrise: 'Bình minh',
+  sky: 'Bầu trời',
+  cloud: 'Mây trời',
+  flower: 'Hoa',
+  park: 'Công viên',
+  camping: 'Cắm trại',
+  travel: 'Du lịch'
+};
+
+async function translateLabelsToVietnamese(labels = [], region = 'ap-southeast-1') {
+  if (!Array.isArray(labels) || labels.length === 0) return [];
+  const unknown = [];
+  const mapped = labels.map((lbl) => {
+    const key = String(lbl || '').trim().toLowerCase();
+    if (REKOGNITION_VI_MAP[key]) return REKOGNITION_VI_MAP[key];
+    unknown.push(lbl);
+    return null;
+  });
+
+  let translatedUnknown = unknown;
+  if (unknown.length > 0) {
+    try {
+      const { TranslateClient, TranslateTextCommand } = await import('@aws-sdk/client-translate');
+      const tClient = new TranslateClient({ region });
+      translatedUnknown = await Promise.all(
+        unknown.map(async (text) => {
+          try {
+            const res = await tClient.send(new TranslateTextCommand({
+              Text: String(text),
+              SourceLanguageCode: 'en',
+              TargetLanguageCode: 'vi'
+            }));
+            const out = String(res?.TranslatedText || text).trim();
+            return out ? out.charAt(0).toUpperCase() + out.slice(1) : text;
+          } catch {
+            return text;
+          }
+        })
+      );
+    } catch {
+      translatedUnknown = unknown;
+    }
+  }
+
+  let idx = 0;
+  return [...new Set(mapped.map((m) => m || translatedUnknown[idx++]).filter(Boolean))];
+}
+
 async function ensureDbConnection(mongoUri) {
   const { default: mongoose } = await import('mongoose');
   if (dbConnected || mongoose.connection.readyState === 1) {
@@ -150,19 +250,25 @@ export async function processS3Record(record, deps = {}) {
     generatedKeys.push(targetKey);
   }
 
-  // 4. Persist labels to MongoDB PostImage & Post
+  // 4. Persist Vietnamese labels to MongoDB PostImage & Post without overwriting ECS-translated tags
   if (deps.onProcessed) {
     await deps.onProcessed({ bucket, key, autoTags, generatedKeys });
-  } else if (process.env.MONGODB_URI) {
+  } else if (process.env.MONGODB_URI && autoTags.length > 0) {
+    const viTags = await translateLabelsToVietnamese(autoTags, region);
     const mongoose = await ensureDbConnection(process.env.MONGODB_URI);
-    const imgDoc = await mongoose.connection.collection('postimages').findOneAndUpdate(
+    const postImagesCol = mongoose.connection.collection('postimages');
+    await postImagesCol.updateOne(
       { s3_key: key },
-      { $set: { labels: autoTags, moderation_status: 'APPROVED' } }
+      { $set: { moderation_status: 'APPROVED' } }
     );
-    if (imgDoc?.post_id && autoTags.length > 0) {
+    const imgDoc = await postImagesCol.findOneAndUpdate(
+      { s3_key: key, $or: [{ labels: { $exists: false } }, { labels: { $size: 0 } }] },
+      { $set: { labels: viTags } }
+    );
+    if (imgDoc?.post_id && viTags.length > 0) {
       await mongoose.connection.collection('posts').updateOne(
-        { _id: imgDoc.post_id },
-        { $addToSet: { tags: { $each: autoTags } } }
+        { _id: imgDoc.post_id, $or: [{ tags: { $exists: false } }, { tags: { $size: 0 } }] },
+        { $addToSet: { tags: { $each: viTags } } }
       );
     }
   }

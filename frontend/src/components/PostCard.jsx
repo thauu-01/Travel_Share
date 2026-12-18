@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiHeart, FiEye, FiEyeOff, FiMapPin, FiStar } from 'react-icons/fi';
 
 export default function PostCard({ post }) {
+  const [imgError, setImgError] = useState(false);
   const coverImage = post.images?.find(i => i.is_cover)?.image_url || post.images?.[0]?.image_url;
   const likesCount = post.likes?.length || 0;
 
@@ -27,10 +29,11 @@ export default function PostCard({ post }) {
           </div>
         )}
 
-        {coverImage ? (
+        {coverImage && !imgError ? (
           <img
             src={coverImage}
             alt={post.title}
+            onError={() => setImgError(true)}
             className="w-full h-[200px] object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (

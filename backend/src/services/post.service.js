@@ -9,6 +9,7 @@ import { translateTexts } from '../aws/translate.service.js';
 import { analyzeReviewsSentiment } from '../aws/bedrock.service.js';
 import { awsConfig } from '../aws/aws.config.js';
 import Category from '../models/Category.js';
+import { syncSequenceMinValue } from '../models/counter.js';
 import { slugify as createSlug } from '../utils/slug.util.js';
 import ApiError from '../utils/apiError.js';
 
@@ -24,15 +25,59 @@ const REKOGNITION_VI_MAP = {
   hiking: 'Trekking',
   forest: 'Rừng cây',
   tree: 'Cây xanh',
+  vegetation: 'Thảm thực vật',
+  plant: 'Thực vật',
+  herbal: 'Thảo mộc',
+  herb: 'Thảo mộc',
+  daisy: 'Hoa cúc',
+  blossom: 'Hoa nở',
+  petal: 'Cánh hoa',
+  flora: 'Hệ thực vật',
+  foliage: 'Tán lá',
+  leaf: 'Lá cây',
+  grass: 'Bãi cỏ',
+  meadow: 'Đồng cỏ',
+  field: 'Cánh đồng',
+  garden: 'Khu vườn',
+  path: 'Lối đi',
+  trail: 'Đường mòn',
+  road: 'Con đường',
+  summer: 'Mùa hè',
+  spring: 'Mùa xuân',
+  autumn: 'Mùa thu',
+  winter: 'Mùa đông',
+  valley: 'Thung lũng',
+  canyon: 'Hẻm núi',
+  cliff: 'Vách đá',
+  rock: 'Đá',
+  stone: 'Đá',
+  sand: 'Bãi cát',
+  mist: 'Sương mù',
+  fog: 'Sương mù',
+  pine: 'Rừng thông',
+  wood: 'Rừng gỗ',
+  wilderness: 'Hoang dã',
+  jungle: 'Rừng rậm',
+  rainforest: 'Rừng nhiệt đới',
+  countryside: 'Miền quê',
+  rural: 'Nông thôn',
+  farm: 'Nông trại',
   beach: 'Biển đảo',
   sea: 'Biển',
   ocean: 'Đại dương',
   coast: 'Bờ biển',
   shoreline: 'Bờ biển',
   island: 'Đảo',
+  harbor: 'Bến cảng',
+  port: 'Cảng biển',
+  pier: 'Cầu cảng',
+  bay: 'Vịnh',
+  lagoon: 'Đầm phá',
   water: 'Sông nước',
   lake: 'Hồ nước',
   river: 'Sông nước',
+  stream: 'Suối',
+  pond: 'Ao hồ',
   waterfall: 'Thác nước',
   boat: 'Du thuyền',
   food: 'Ẩm thực',
@@ -47,6 +92,9 @@ const REKOGNITION_VI_MAP = {
   temple: 'Chùa chiền',
   pagoda: 'Chùa chiền',
   shrine: 'Đền thờ',
+  palace: 'Cung điện',
+  monument: 'Tượng đài',
+  statue: 'Tượng',
   architecture: 'Kiến trúc',
   heritage: 'Di sản',
   culture: 'Văn hóa',
@@ -54,8 +102,10 @@ const REKOGNITION_VI_MAP = {
   city: 'Thành phố',
   urban: 'Đô thị',
   building: 'Kiến trúc',
+  tower: 'Tháp',
   street: 'Đường phố',
   bridge: 'Cầu',
+  market: 'Chợ',
   hotel: 'Nghỉ dưỡng',
   resort: 'Nghỉ dưỡng',
   pool: 'Hồ bơi',
@@ -63,50 +113,101 @@ const REKOGNITION_VI_MAP = {
   sunrise: 'Bình minh',
   sky: 'Bầu trời',
   cloud: 'Mây trời',
+  night: 'Ban đêm',
+  evening: 'Buổi tối',
+  morning: 'Buổi sáng',
   flower: 'Hoa',
   park: 'Công viên',
   camping: 'Cắm trại',
+  adventure: 'Khám phá',
+  tourism: 'Du lịch',
+  vacation: 'Kỳ nghỉ',
+  person: 'Du khách',
+  people: 'Du khách',
+  human: 'Du khách',
   travel: 'Du lịch'
 };
 
 const CATEGORY_RULES = [
-  { keywords: ['mountain', 'mountain range', 'peak', 'hill', 'hiking', 'forest'], name: 'Núi rừng', icon: '⛰️', matchTerms: ['nui', 'rung', 'trekking', 'cao nguyen'] },
-  { keywords: ['beach', 'sea', 'ocean', 'coast', 'shoreline', 'island', 'boat'], name: 'Biển đảo', icon: '🏖️', matchTerms: ['bien', 'dao', 'vinh'] },
+  { keywords: ['mountain', 'mountain range', 'peak', 'hill', 'hiking', 'forest', 'pine'], name: 'Núi rừng', icon: '⛰️', matchTerms: ['nui', 'rung', 'trekking', 'cao nguyen'] },
+  { keywords: ['beach', 'sea', 'ocean', 'coast', 'shoreline', 'island', 'boat', 'bay', 'harbor', 'lagoon'], name: 'Biển đảo', icon: '🏖️', matchTerms: ['bien', 'dao', 'vinh'] },
   { keywords: ['food', 'cuisine', 'culinary', 'meal', 'dish', 'restaurant', 'cafe', 'coffee'], name: 'Ẩm thực', icon: '🍜', matchTerms: ['am thuc', 'mon an', 'ca phe', 'nha hang'] },
-  { keywords: ['temple', 'pagoda', 'shrine', 'heritage', 'culture', 'museum'], name: 'Văn hóa & Di sản', icon: '🏛️', matchTerms: ['van hoa', 'di san', 'chua', 'lich su'] },
+  { keywords: ['temple', 'pagoda', 'shrine', 'heritage', 'culture', 'museum', 'palace', 'monument'], name: 'Văn hóa & Di sản', icon: '🏛️', matchTerms: ['van hoa', 'di san', 'chua', 'lich su'] },
   { keywords: ['hotel', 'resort', 'pool', 'spa'], name: 'Nghỉ dưỡng', icon: '🏨', matchTerms: ['nghi duong', 'resort', 'khach san'] },
-  { keywords: ['city', 'urban', 'building', 'street', 'bridge', 'architecture'], name: 'Thành phố & Kiến trúc', icon: '🏙️', matchTerms: ['thanh pho', 'do thi', 'kien truc', 'check in'] },
-  { keywords: ['waterfall', 'lake', 'river', 'nature', 'scenery', 'landscape', 'park', 'flower', 'outdoors'], name: 'Thiên nhiên & Phong cảnh', icon: '🌿', matchTerms: ['thien nhien', 'phong canh', 'canh quan', 'sinh thai'] }
+  { keywords: ['city', 'urban', 'building', 'street', 'bridge', 'architecture', 'tower', 'market'], name: 'Thành phố & Kiến trúc', icon: '🏙️', matchTerms: ['thanh pho', 'do thi', 'kien truc', 'check in'] },
+  { keywords: ['countryside', 'rural', 'farm'], name: 'Làng quê', icon: '🌾', matchTerms: ['lang que', 'nong thon', 'mien que'] },
+  { keywords: ['camping', 'adventure', 'climbing'], name: 'Mạo hiểm', icon: '🧗', matchTerms: ['mao hiem', 'cam trai'] },
+  { keywords: ['waterfall', 'lake', 'river', 'stream', 'nature', 'scenery', 'landscape', 'park', 'flower', 'vegetation', 'plant', 'herbal', 'daisy', 'blossom', 'foliage', 'grass', 'meadow', 'field', 'garden', 'path', 'trail', 'valley', 'canyon', 'mist', 'fog', 'outdoors'], name: 'Thiên nhiên & Phong cảnh', icon: '🌿', matchTerms: ['thien nhien', 'phong canh', 'canh quan', 'sinh thai'] }
 ];
 
-async function translateRekognitionLabelsToVi(englishLabels = []) {
-  if (!englishLabels.length) return [];
+const HAS_VI_DIACRITICS_REGEX = /[\u00C0-\u024F\u1E00-\u1EFF]/;
+
+function formatTranslatedTag(text = '') {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return '';
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+export async function translateRekognitionLabelsToVi(englishLabels = [], deps = {}) {
+  if (!Array.isArray(englishLabels) || englishLabels.length === 0) return [];
+  const translateBatchFn = deps.translateTexts || translateTexts;
   const unknownLabels = [];
   const mapped = englishLabels.map((lbl) => {
-    const key = String(lbl || '').trim().toLowerCase();
+    const raw = String(lbl || '').trim();
+    if (!raw) return '';
+    const key = raw.toLowerCase();
     if (REKOGNITION_VI_MAP[key]) return REKOGNITION_VI_MAP[key];
-    unknownLabels.push(lbl);
+    // Already contains Vietnamese diacritics — keep without calling Translate API
+    if (HAS_VI_DIACRITICS_REGEX.test(raw)) return raw;
+    unknownLabels.push(raw);
     return null;
   });
 
   let translatedUnknown = [];
   if (unknownLabels.length > 0) {
     try {
-      const res = await translateTexts(unknownLabels, 'vi', 'en');
-      translatedUnknown = res?.translatedTexts || unknownLabels;
+      const res = await translateBatchFn(unknownLabels.slice(0, 30), 'vi', 'en');
+      const rawTranslations = res?.translations || res?.translatedTexts;
+      if (!res?.isMock && Array.isArray(rawTranslations) && rawTranslations.length > 0) {
+        translatedUnknown = unknownLabels.map((orig, idx) => {
+          const candidate = String(rawTranslations[idx] || '').trim();
+          if (!candidate || candidate.startsWith('[Mock Translation')) return orig;
+          return formatTranslatedTag(candidate);
+        });
+      } else {
+        translatedUnknown = unknownLabels;
+      }
     } catch {
       translatedUnknown = unknownLabels;
     }
   }
 
   let uIdx = 0;
-  const result = mapped.map((item) => item || translatedUnknown[uIdx++] || '');
+  const result = mapped.map((item) => (item !== null ? item : (translatedUnknown[uIdx++] || '')));
   return [...new Set(result.map((t) => String(t).trim()).filter(Boolean))];
 }
 
-async function resolveOrCreateCategoryFromLabels(englishLabels = [], viLabels = []) {
+function findMatchingCategory(existingCategories = [], targetSlug, candidate = null) {
+  return existingCategories.find((cat) => {
+    const slugs = [createSlug(cat.slug || ''), createSlug(cat.name || '')].filter(Boolean);
+    if (slugs.includes(targetSlug)) return true;
+    if (
+      candidate?.matchTerms?.some((term) => {
+        const normalizedTerm = term.replace(/\s+/g, '-');
+        return slugs.some((s) => s.includes(normalizedTerm));
+      })
+    ) {
+      return true;
+    }
+    return false;
+  });
+}
+
+export async function resolveOrCreateCategoryFromLabels(englishLabels = [], viLabels = [], deps = {}) {
   if (!englishLabels.length && !viLabels.length) return null;
   const lowerEn = englishLabels.map((l) => String(l || '').toLowerCase());
+  const CategoryModel = deps.CategoryModel || Category;
+  const syncSequence = deps.syncSequenceMinValue || syncSequenceMinValue;
 
   let candidate = null;
   for (const rule of CATEGORY_RULES) {
@@ -118,31 +219,38 @@ async function resolveOrCreateCategoryFromLabels(englishLabels = [], viLabels = 
 
   const targetName = candidate ? candidate.name : (viLabels[0] || 'Khám phá');
   const targetIcon = candidate ? candidate.icon : '📍';
-  const targetSlug = createSlug(targetName);
+  const targetSlug = createSlug(targetName) || 'kham-pha';
 
   try {
-    const existingCategories = await Category.find().lean();
+    const existingCategories = await CategoryModel.find().lean();
     // 1. Check exact slug/name match or semantic keyword match with existing DB categories
-    const matched = existingCategories.find((cat) => {
-      const catSlug = createSlug(cat.name || cat.slug || '');
-      if (catSlug === targetSlug) return true;
-      if (candidate?.matchTerms?.some((term) => catSlug.includes(term.replace(/\s+/g, '-')))) {
-        return true;
-      }
-      return false;
-    });
-
+    const matched = findMatchingCategory(existingCategories, targetSlug, candidate);
     if (matched) {
       return matched;
     }
 
     // 2. Create new Vietnamese category if no match exists
-    const created = await Category.create({
-      name: targetName,
-      slug: targetSlug,
-      icon: targetIcon
-    });
-    return created;
+    try {
+      const created = await CategoryModel.create({
+        name: targetName,
+        slug: targetSlug,
+        icon: targetIcon
+      });
+      return created;
+    } catch (createErr) {
+      if (createErr?.code === 11000) {
+        const existingBySlug = await CategoryModel.findOne({ slug: targetSlug }).lean();
+        if (existingBySlug) return existingBySlug;
+
+        await syncSequence('categories', CategoryModel);
+        return await CategoryModel.create({
+          name: targetName,
+          slug: targetSlug,
+          icon: targetIcon
+        });
+      }
+      throw createErr;
+    }
   } catch (err) {
     console.warn('[Category Auto-Resolve] Failed:', err.message);
     return null;
@@ -246,7 +354,12 @@ export class PostService {
     });
 
     if (Array.isArray(post.tags) && post.tags.length > 0) {
-      post.tags = [...new Set(post.tags.map((t) => REKOGNITION_VI_MAP[String(t || '').trim().toLowerCase()] || t))];
+      const originalTags = [...post.tags];
+      const translatedTags = await translateRekognitionLabelsToVi(originalTags);
+      post.tags = translatedTags;
+      if (JSON.stringify(translatedTags) !== JSON.stringify(originalTags)) {
+        postRepository.updateById(postId, { tags: translatedTags }).catch(() => {});
+      }
     }
 
     return post;
@@ -396,11 +509,14 @@ export class PostService {
 
     if (imagesModified) {
       const currentImages = await postRepository.getPostImages(post.id || post._id);
-      const recomputedTags = [...new Set(currentImages.flatMap((img) => img.labels || []).filter(Boolean))];
-      const userTags = Array.isArray(payload.tags) ? payload.tags : [];
+      const rawLabels = [...new Set(currentImages.flatMap((img) => img.labels || []).filter(Boolean))];
+      const recomputedTags = await translateRekognitionLabelsToVi(rawLabels);
+      const userTags = Array.isArray(payload.tags) ? await translateRekognitionLabelsToVi(payload.tags) : [];
       post.tags = [...new Set([...userTags, ...recomputedTags])];
     } else if (Array.isArray(payload.tags)) {
-      post.tags = [...new Set(payload.tags)];
+      post.tags = await translateRekognitionLabelsToVi(payload.tags);
+    } else if (Array.isArray(post.tags) && post.tags.length > 0) {
+      post.tags = await translateRekognitionLabelsToVi(post.tags);
     }
 
     await post.save();

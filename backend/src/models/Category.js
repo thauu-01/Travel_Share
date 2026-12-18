@@ -18,7 +18,7 @@ categorySchema.virtual('id').get(function() {
 
 categorySchema.pre('save', async function() {
   if (this.isNew && !this._id) {
-    this._id = await getNextSequenceValue('categories');
+    this._id = await getNextSequenceValue('categories', this.constructor);
   }
 });
 
