@@ -76,6 +76,15 @@ class AuthController {
     }
   }
 
+  async changePassword(req, res, next) {
+    try {
+      const result = await authService.changePassword(req.user.id, req.body);
+      return ApiResponse.success(res, null, result.message);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async resetPassword(req, res, next) {
     try {
       const { resetToken, newPassword } = req.body;

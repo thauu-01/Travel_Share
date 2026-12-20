@@ -128,4 +128,56 @@ describe('Services: AuthService Unit Test Suite', () => {
       userRepository.findByEmail = originalFindByEmail;
     }
   });
+
+  it('Đổi mật khẩu thành công khi mật khẩu hiện tại đúng', async () => {
+    const oldPassword = 'OldPassword123!';
+    const newPassword = 'NewPassword456!';
+    const hashedOld = await bcrypt.hash(oldPassword, 10);
+    let savedHash = null;
+
+    const originalFindById = userRepository.findById;
+    const originalResetPassword = userRepository.resetPassword;
+    userRepository.findById = async () => ({ _id: 105, password: hashedOld });
+    userRepository.resetPassword = async (_id, hash) => {
+      savedHash = hash;
+      return { _id };
+    };
+
+    try {
+      const res = await authService.changePassword(105, {
+        currentPassword: oldPassword,
+        newPassword
+      });
+      assert.match(res.message, /Đổi mật khẩu thành công/i);
+      assert.ok(savedHash);
+      assert.strictEqual(await bcrypt.compare(newPassword, savedHash), true);
+    } finally {
+      userRepository.findById = originalFindById;
+      userRepository.resetPassword = originalResetPassword;
+    }
+  });
+
+  it('Chặn đổi mật khẩu nếu mật khẩu hiện tại không đúng (BadRequest 400)', async () => {
+    const hashedOld = await bcrypt.hash('OldPassword123!', 10);
+    const originalFindById = userRepository.findById;
+    userRepository.findById = async () => ({ _id: 106, password: hashedOld });
+
+    try {
+      await assert.rejects(
+        async () => {
+          await authService.changePassword(106, {
+            currentPassword: 'WrongPassword!',
+            newPassword: 'NewPassword456!'
+          });
+        },
+        (err) => {
+          assert.strictEqual(err.statusCode, 400);
+          assert.match(err.message, /Mật khẩu hiện tại không đúng/i);
+          return true;
+        }
+      );
+    } finally {
+      userRepository.findById = originalFindById;
+    }
+  });
 });

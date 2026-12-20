@@ -193,6 +193,23 @@ export class AuthService {
 
     return { message: 'Đặt lại mật khẩu thành công! Bạn có thể đăng nhập ngay.' };
   }
+
+  async changePassword(userId, { currentPassword, newPassword }) {
+    const user = await userRepository.findById(userId);
+    if (!user) {
+      throw ApiError.notFound('Không tìm thấy người dùng');
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password);
+    if (!isMatch) {
+      throw ApiError.badRequest('Mật khẩu hiện tại không đúng');
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await userRepository.resetPassword(user._id || user.id, hashedPassword);
+
+    return { message: 'Đổi mật khẩu thành công!' };
+  }
 }
 
 export const authService = new AuthService();

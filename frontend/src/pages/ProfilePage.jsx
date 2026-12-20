@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
-import { userAPI, postAPI } from '../services/api';
+import { authAPI, userAPI, postAPI } from '../services/api';
 import PostCard from '../components/PostCard';
 import toast from 'react-hot-toast';
 import { FiEdit2, FiCamera, FiImage, FiHeart } from 'react-icons/fi';
@@ -20,6 +20,8 @@ export default function ProfilePage() {
   const [tab, setTab] = useState('posts');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ full_name: '', bio: '' });
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [changingPassword, setChangingPassword] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -97,9 +99,36 @@ export default function ProfilePage() {
     }
   };
 
-  const handlePasswordSubmit = (e) => {
+  const handlePasswordSubmit = async (e) => {
     e.preventDefault();
-    toast.success('Đổi mật khẩu thành công (Mock)');
+    const { currentPassword, newPassword, confirmPassword } = passwordForm;
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      return toast.error('Vui lòng điền đầy đủ thông tin mật khẩu');
+    }
+    if (newPassword.length < 6) {
+      return toast.error('Mật khẩu mới phải có ít nhất 6 ký tự');
+    }
+    if (newPassword !== confirmPassword) {
+      return toast.error('Xác nhận mật khẩu mới không khớp');
+    }
+    if (currentPassword === newPassword) {
+      return toast.error('Mật khẩu mới phải khác mật khẩu hiện tại');
+    }
+
+    setChangingPassword(true);
+    try {
+      const res = await authAPI.changePassword({
+        currentPassword,
+        newPassword,
+        confirmPassword
+      });
+      toast.success(res.data?.message || 'Đổi mật khẩu thành công!');
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Đổi mật khẩu thất bại');
+    } finally {
+      setChangingPassword(false);
+    }
   };
 
   if (loading) return (
@@ -278,6 +307,8 @@ export default function ProfilePage() {
                     type="password"
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all" 
                     placeholder="Nhập mật khẩu hiện tại..."
+                    value={passwordForm.currentPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
                     required
                   />
                 </div>
@@ -286,7 +317,10 @@ export default function ProfilePage() {
                   <input 
                     type="password"
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all" 
-                    placeholder="Nhập mật khẩu mới..."
+                    placeholder="Nhập mật khẩu mới (tối thiểu 6 ký tự)..."
+                    value={passwordForm.newPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                    minLength={6}
                     required
                   />
                 </div>
@@ -296,11 +330,18 @@ export default function ProfilePage() {
                     type="password"
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all" 
                     placeholder="Nhập lại mật khẩu mới..."
+                    value={passwordForm.confirmPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                    minLength={6}
                     required
                   />
                 </div>
-                <button type="submit" className="px-6 py-3 rounded-xl font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors border-none cursor-pointer shadow-sm shadow-blue-600/20">
-                  Cập nhật mật khẩu
+                <button
+                  type="submit"
+                  disabled={changingPassword}
+                  className="px-6 py-3 rounded-xl font-bold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed transition-colors border-none cursor-pointer shadow-sm shadow-blue-600/20"
+                >
+                  {changingPassword ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
                 </button>
               </form>
             </div>

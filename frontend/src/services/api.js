@@ -96,6 +96,7 @@ export const authAPI = {
   forgotPassword: (data) => API.post('/auth/forgot-password', data),
   verifyOtp: (data) => API.post('/auth/verify-otp', data),
   resetPassword: (data) => API.post('/auth/reset-password', data),
+  changePassword: (data) => API.put('/auth/change-password', data),
 };
 
 export const postAPI = {

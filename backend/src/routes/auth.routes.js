@@ -7,7 +7,8 @@ import {
   validateLogin,
   validateForgotPassword,
   validateVerifyOtp,
-  validateResetPassword
+  validateResetPassword,
+  validateChangePassword
 } from '../validators/auth.validator.js';
 
 router.post('/register/send-otp', validateForgotPassword, authController.sendRegisterOtp);
@@ -18,6 +19,7 @@ router.post('/logout', authController.logout);
 router.post('/forgot-password', validateForgotPassword, authController.forgotPassword);
 router.post('/verify-otp', validateVerifyOtp, authController.verifyOtp);
 router.post('/reset-password', validateResetPassword, authController.resetPassword);
+router.put('/change-password', authenticate, validateChangePassword, authController.changePassword);
 router.get('/me', authenticate, authController.getMe);
 
 export default router;

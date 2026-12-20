@@ -64,16 +64,37 @@ const resetPasswordRules = [
   }
 ];
 
+const changePasswordRules = [
+  (req) => {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return 'Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới';
+    }
+    if (newPassword.length < 6) {
+      return 'Mật khẩu mới phải có ít nhất 6 ký tự';
+    }
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      return 'Xác nhận mật khẩu mới không khớp';
+    }
+    if (currentPassword === newPassword) {
+      return 'Mật khẩu mới phải khác mật khẩu hiện tại';
+    }
+    return null;
+  }
+];
+
 export const validateRegister = validate(registerRules);
 export const validateLogin = validate(loginRules);
 export const validateForgotPassword = validate(forgotPasswordRules);
 export const validateVerifyOtp = validate(verifyOtpRules);
 export const validateResetPassword = validate(resetPasswordRules);
+export const validateChangePassword = validate(changePasswordRules);
 
 export default {
   validateRegister,
   validateLogin,
   validateForgotPassword,
   validateVerifyOtp,
-  validateResetPassword
+  validateResetPassword,
+  validateChangePassword
 };
